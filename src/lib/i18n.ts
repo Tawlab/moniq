@@ -107,6 +107,12 @@ export const TRANSLATIONS = {
     errValidAmount: "กรุณากรอกจำนวนเงินมากกว่า 0",
     errSelectAccount: "กรุณาเลือกบัญชีก่อน",
     errDiffAccount: "กรุณาเลือกบัญชีปลายทางที่ไม่ซ้ำกัน",
+    voiceBtnIdle: "กดพูดเพื่อกรอกอัตโนมัติ",
+    voiceBtnListening: "กำลังฟัง... กดเพื่อหยุด",
+    voiceHint: "เช่น \"จ่ายค่ากาแฟ 120 บาท\" หรือ \"รับเงินเดือน 35000\"",
+    voiceParsedBanner: "กรอกข้อมูลจากเสียงแล้ว กรุณาตรวจสอบก่อนบันทึก:",
+    voiceUnsupported: "เบราว์เซอร์นี้ไม่รองรับการสั่งงานด้วยเสียง (แนะนำ Chrome / Edge / Safari)",
+    voiceError: "ไม่สามารถรับเสียงได้ กรุณาอนุญาตการใช้ไมโครโฟน",
 
     // Dashboard
     welcomeBack: "สวัสดี",
@@ -276,6 +282,12 @@ export const TRANSLATIONS = {
     errValidAmount: "Please enter a valid amount greater than 0.",
     errSelectAccount: "Please select an account first.",
     errDiffAccount: "Please choose a different destination account.",
+    voiceBtnIdle: "Tap to speak & auto-fill",
+    voiceBtnListening: "Listening... tap to stop",
+    voiceHint: 'e.g. "Coffee 120" or "Salary 35000"',
+    voiceParsedBanner: "Auto-filled from voice — please review before saving:",
+    voiceUnsupported: "Voice input is not supported in this browser (try Chrome, Edge, or Safari).",
+    voiceError: "Could not access microphone. Please allow mic permission.",
 
     // Dashboard
     welcomeBack: "Welcome back",

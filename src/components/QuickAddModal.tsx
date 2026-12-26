@@ -1,13 +1,35 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Mic, MicOff, Trash2, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 import { getApproxRate, getCurrencyInfo } from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
+import { parseVoiceTranscript } from "@/lib/voiceParser";
 import type { TransactionType } from "@/lib/types";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
+
+interface SpeechRecognitionEventLike {
+  results: {
+    [index: number]: {
+      isFinal: boolean;
+      0: { transcript: string };
+    };
+    length: number;
+  };
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 
 export function QuickAddModal() {
   const {
@@ -22,10 +44,14 @@ export function QuickAddModal() {
     lastAccountId,
     setLastAccountId,
   } = useMoniq();
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
 
   const supabase = getSupabase();
   const amountRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const [listening, setListening] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState("");
 
   const [type, setType] = useState<TransactionType>("expense");
   const [amount, setAmount] = useState("");
@@ -58,8 +84,13 @@ export function QuickAddModal() {
   );
 
   useEffect(() => {
-    if (!quickAddOpen) return;
+    if (!quickAddOpen) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
     setError(null);
+    setVoiceTranscript("");
 
     if (editingTransaction) {
       setType(editingTransaction.type);
@@ -132,6 +163,63 @@ export function QuickAddModal() {
   }, [type, selectedAccount, targetAccount, amount, editingTransaction]);
 
   if (!quickAddOpen || !user) return null;
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError(t("voiceUnsupported"));
+      return;
+    }
+
+    setError(null);
+    const recognition = new SpeechRec();
+    recognition.lang = locale === "th" ? "th-TH" : "en-US";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    let latestText = "";
+
+    recognition.onresult = (event) => {
+      let combined = "";
+      for (let i = 0; i < event.results.length; i++) {
+        combined += event.results[i][0].transcript;
+      }
+      latestText = combined.trim();
+      setVoiceTranscript(latestText);
+    };
+
+    recognition.onerror = () => {
+      setListening(false);
+      setError(t("voiceError"));
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      if (!latestText) return;
+      const parsed = parseVoiceTranscript(latestText, accounts, categories);
+      setType(parsed.type);
+      if (parsed.amount != null) setAmount(String(parsed.amount));
+      if (parsed.categoryId) setCategoryId(parsed.categoryId);
+      if (parsed.accountId) setAccountId(parsed.accountId);
+      if (parsed.date) setDate(parsed.date);
+      setNote(parsed.note);
+      setShowMore(true);
+    };
+
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  };
 
   const isForeignCurrency =
     selectedAccount && selectedAccount.currency !== baseCurrency;
@@ -261,6 +349,41 @@ export function QuickAddModal() {
               <X className="h-4 w-4" />
             </button>
           </div>
+        </div>
+
+        {/* Voice Auto-Fill Bar */}
+        <div className="mb-4">
+          <button
+            type="button"
+            onClick={toggleVoiceInput}
+            className={`w-full flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-medium transition cursor-pointer ${
+              listening
+                ? "border-rose-500 bg-rose-500/15 text-rose-500 animate-pulse"
+                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15"
+            }`}
+          >
+            {listening ? (
+              <MicOff className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
+            <span>
+              {listening ? t("voiceBtnListening") : t("voiceBtnIdle")}
+            </span>
+          </button>
+
+          {voiceTranscript ? (
+            <div className="mt-2 rounded-xl bg-muted-bg/80 border border-card-border px-3 py-2 text-xs">
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                {t("voiceParsedBanner")}
+              </p>
+              <p className="text-foreground mt-0.5">&ldquo;{voiceTranscript}&rdquo;</p>
+            </div>
+          ) : (
+            <p className="text-[11px] text-muted text-center mt-1.5">
+              {t("voiceHint")}
+            </p>
+          )}
         </div>
 
         {/* Type Switcher */}
