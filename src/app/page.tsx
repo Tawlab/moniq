@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Bell,
   ChevronRight,
   Plus,
   TrendingUp,
@@ -32,6 +33,7 @@ export default function DashboardPage() {
     accounts,
     categories,
     transactions,
+    dueAlerts,
     netWorth,
     baseCurrency,
     openQuickAdd,
@@ -151,6 +153,32 @@ export default function DashboardPage() {
           {t("quickAdd")}
         </button>
       </div>
+
+      {/* Due / Overdue Bills Alert Banner */}
+      {dueAlerts.length > 0 && (
+        <Link
+          href="/recurring"
+          className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm hover:bg-amber-500/15 transition animate-fade-up"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="h-8 w-8 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground text-xs sm:text-sm truncate">
+                {t("billAlertBanner")} ({dueAlerts.length} {t("billsUnit")})
+              </p>
+              <p className="text-xs text-muted truncate">
+                {dueAlerts
+                  .slice(0, 3)
+                  .map((a) => a.bill.title)
+                  .join(" · ")}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+        </Link>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 animate-fade-up">

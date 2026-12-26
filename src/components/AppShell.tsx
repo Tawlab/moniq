@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   BarChart3,
+  CalendarClock,
   LayoutDashboard,
   LogOut,
   PieChart,
@@ -17,29 +18,37 @@ import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { NotificationBell } from "@/components/NotificationBell";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { OnboardingModal } from "@/components/OnboardingModal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, profile, loading, signOut, openQuickAdd } = useMoniq();
+  const { user, profile, dueAlerts, loading, signOut, openQuickAdd } =
+    useMoniq();
   const { t } = useLanguage();
 
   const navItems = [
-    { href: "/", label: t("navDashboard"), icon: LayoutDashboard, ready: true },
+    { href: "/", label: t("navDashboard"), icon: LayoutDashboard, badge: 0 },
     {
       href: "/transactions",
       label: t("navTransactions"),
       icon: ArrowLeftRight,
-      ready: true,
+      badge: 0,
     },
-    { href: "/accounts", label: t("navAccounts"), icon: Wallet, ready: true },
-    { href: "/budgets", label: t("navBudgets"), icon: PieChart, ready: true },
+    { href: "/accounts", label: t("navAccounts"), icon: Wallet, badge: 0 },
+    { href: "/budgets", label: t("navBudgets"), icon: PieChart, badge: 0 },
+    {
+      href: "/recurring",
+      label: t("navRecurring"),
+      icon: CalendarClock,
+      badge: dueAlerts.length,
+    },
     {
       href: "/analytics",
       label: t("navAnalytics"),
       icon: BarChart3,
-      ready: true,
+      badge: 0,
     },
   ];
 
@@ -67,7 +76,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Sparkles className="h-4 w-4" />
           </div>
           <span className="text-lg font-bold tracking-tight">Moniq</span>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell align="left" />
             <ThemeToggle />
             <LanguageToggle compact />
           </div>
@@ -91,20 +101,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
-            if (!item.ready) {
-              return (
-                <div
-                  key={item.href}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-muted/60 cursor-not-allowed select-none"
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
-                  <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-muted-bg text-muted">
-                    {t("soon")}
-                  </span>
-                </div>
-              );
-            }
             return (
               <Link
                 key={item.href}
@@ -117,6 +113,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 <Icon className="h-4 w-4" />
                 <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="ml-auto px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                    {item.badge}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -156,6 +157,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="font-bold tracking-tight">Moniq</span>
           </div>
           <div className="flex items-center gap-1.5">
+            <NotificationBell align="right" />
             <ThemeToggle />
             <LanguageToggle compact />
             <button

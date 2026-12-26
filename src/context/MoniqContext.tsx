@@ -12,14 +12,22 @@ import type { User } from "@supabase/supabase-js";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
 import { getApproxRate } from "@/lib/currency";
+import { computeNextDueDate, getBillStatus, type BillStatus } from "@/lib/recurring";
 import type {
   Account,
   AccountWithBalance,
   Budget,
   Category,
   Profile,
+  RecurringBill,
   Transaction,
 } from "@/lib/types";
+
+export interface DueBillAlert {
+  bill: RecurringBill;
+  status: BillStatus;
+  daysDiff: number;
+}
 
 interface MoniqContextValue {
   user: User | null;
@@ -28,6 +36,9 @@ interface MoniqContextValue {
   categories: Category[];
   transactions: Transaction[];
   budgets: Budget[];
+  recurringBills: RecurringBill[];
+  dueAlerts: DueBillAlert[];
+  payRecurringBill: (bill: RecurringBill) => Promise<void>;
   netWorth: number;
   baseCurrency: string;
   loading: boolean;
@@ -57,6 +68,12 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
+  const [todayIso, setTodayIso] = useState("");
+
+  useEffect(() => {
+    setTodayIso(new Date().toISOString().slice(0, 10));
+  }, []);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] =
@@ -85,7 +102,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     async (uid: string) => {
       setDataLoading(true);
       try {
-        const [profRes, accRes, catRes, txRes, budRes] = await Promise.all([
+        const [profRes, accRes, catRes, txRes, budRes, recRes] = await Promise.all([
           supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
           supabase
             .from("accounts")
@@ -110,6 +127,11 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
             .select("*")
             .eq("user_id", uid)
             .order("created_at", { ascending: true }),
+          supabase
+            .from("recurring_bills")
+            .select("*")
+            .eq("user_id", uid)
+            .order("next_due_date", { ascending: true }),
         ]);
 
         if (profRes.data) setProfile(profRes.data as Profile);
@@ -117,6 +139,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         if (catRes.data) setCategories(catRes.data as Category[]);
         if (txRes.data) setTransactions(txRes.data as Transaction[]);
         if (budRes.data) setBudgets(budRes.data as Budget[]);
+        if (recRes.data) setRecurringBills(recRes.data as RecurringBill[]);
       } finally {
         setDataLoading(false);
       }
@@ -204,6 +227,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
           setCategories([]);
           setTransactions([]);
           setBudgets([]);
+          setRecurringBills([]);
         }
       }
     );
@@ -293,6 +317,53 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, fetchAll]);
 
+  const dueAlerts = useMemo<DueBillAlert[]>(() => {
+    if (!todayIso) return [];
+    const list: DueBillAlert[] = [];
+    for (const bill of recurringBills) {
+      if (!bill.is_active) continue;
+      const { status, daysDiff } = getBillStatus(bill, todayIso);
+      if (status !== "upcoming") {
+        list.push({ bill, status, daysDiff });
+      }
+    }
+    return list.sort((a, b) => a.daysDiff - b.daysDiff);
+  }, [recurringBills, todayIso]);
+
+  const payRecurringBill = useCallback(
+    async (bill: RecurringBill) => {
+      if (!user) return;
+      const targetAccountId = bill.account_id || accounts[0]?.id;
+      if (targetAccountId) {
+        const rate = getApproxRate(bill.currency, baseCurrency);
+        const { error: txErr } = await supabase.from("transactions").insert({
+          user_id: user.id,
+          account_id: targetAccountId,
+          category_id: bill.category_id,
+          type: bill.type,
+          amount: Number(bill.amount),
+          currency: bill.currency,
+          exchange_rate: rate,
+          date: new Date().toISOString().slice(0, 10),
+          payee: bill.title,
+          note: `Recurring: ${bill.title}`,
+          tags: ["recurring"],
+        });
+        if (txErr) throw txErr;
+      }
+
+      const nextDate = computeNextDueDate(bill);
+      const { error: updErr } = await supabase
+        .from("recurring_bills")
+        .update({ next_due_date: nextDate })
+        .eq("id", bill.id);
+      if (updErr) throw updErr;
+
+      await fetchAll(user.id);
+    },
+    [user, accounts, baseCurrency, supabase, fetchAll]
+  );
+
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     router.replace("/login");
@@ -316,6 +387,9 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       categories,
       transactions,
       budgets,
+      recurringBills,
+      dueAlerts,
+      payRecurringBill,
       netWorth,
       baseCurrency,
       loading: !authReady || dataLoading,
@@ -335,6 +409,9 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       categories,
       transactions,
       budgets,
+      recurringBills,
+      dueAlerts,
+      payRecurringBill,
       netWorth,
       baseCurrency,
       authReady,

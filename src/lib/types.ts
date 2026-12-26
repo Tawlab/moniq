@@ -80,3 +80,23 @@ export interface Budget {
   rollover: boolean;
   created_at: string;
 }
+
+export type RecurringFrequency = "daily" | "weekly" | "monthly" | "yearly";
+
+export interface RecurringBill {
+  id: string;
+  user_id: string;
+  account_id: string | null;
+  category_id: string | null;
+  title: string;
+  type: "income" | "expense";
+  amount: number;
+  currency: string;
+  frequency: RecurringFrequency;
+  interval_value: number;
+  day_of_month: number | null;
+  remind_days_before: number;
+  next_due_date: string;
+  is_active: boolean;
+  created_at: string;
+}
