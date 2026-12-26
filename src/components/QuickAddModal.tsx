@@ -211,6 +211,8 @@ export function QuickAddModal() {
       if (parsed.amount != null) setAmount(String(parsed.amount));
       if (parsed.categoryId) setCategoryId(parsed.categoryId);
       if (parsed.accountId) setAccountId(parsed.accountId);
+      if (parsed.toAccountId) setToAccountId(parsed.toAccountId);
+      if (parsed.payee) setPayee(parsed.payee);
       if (parsed.date) setDate(parsed.date);
       setNote(parsed.note);
       setShowMore(true);

@@ -5,6 +5,8 @@ export interface ParsedVoiceTransaction {
   amount: number | null;
   categoryId: string | null;
   accountId: string | null;
+  toAccountId: string | null;
+  payee: string | null;
   date: string;
   note: string;
   transcript: string;
@@ -30,7 +32,46 @@ const INCOME_KEYWORDS = [
   "earned",
 ];
 
-const TRANSFER_KEYWORDS = ["โอนเงิน", "โอนไป", "โอนเข้า", "โอน", "transfer"];
+const TRANSFER_KEYWORDS = ["โอนเงิน", "โอนไป", "โอนเข้า", "โอนจาก", "โอน", "transfer"];
+
+const ACCOUNT_ALIAS_GROUPS: string[][] = [
+  ["กสิกร", "กสิกรไทย", "เคแบงก์", "เคแบงค์", "kbank", "kasikorn", "k-plus", "kplus"],
+  ["ไทยพาณิชย์", "เอสซีบี", "scb"],
+  ["กรุงไทย", "เคทีบี", "ktb", "krungthai"],
+  ["กรุงเทพ", "บีบีแอล", "bbl", "bangkok bank"],
+  ["กรุงศรี", "เบย์", "bay", "krungsri"],
+  ["ทีทีบี", "ทหารไทย", "ttb", "tmb"],
+  ["ออมสิน", "gsb"],
+  ["ยูโอบี", "uob"],
+  ["ทรูมันนี่", "ทรูวอลเล็ท", "truemoney", "true wallet"],
+  ["เงินสด", "กระเป๋าตัง", "กระเป๋าเงิน", "cash", "wallet"],
+  ["บัตรเครดิต", "เครดิต", "credit", "visa", "mastercard"],
+  ["ออมทรัพย์", "savings", "saving"],
+  ["ลงทุน", "หุ้น", "พอร์ต", "invest", "investment"],
+];
+
+const KNOWN_MERCHANTS: { keywords: string[]; display: string }[] = [
+  { keywords: ["สตาร์บัค", "starbucks"], display: "Starbucks" },
+  { keywords: ["เซเว่น", "7-eleven", "7-11", "711"], display: "7-Eleven" },
+  { keywords: ["อเมซอน", "คาเฟ่อเมซอน", "cafe amazon", "amazon"], display: "Cafe Amazon" },
+  { keywords: ["แกร็บ", "grab"], display: "Grab" },
+  { keywords: ["ไลน์แมน", "line man", "lineman"], display: "LINE MAN" },
+  { keywords: ["ช้อปปี้", "shopee"], display: "Shopee" },
+  { keywords: ["ลาซาด้า", "lazada"], display: "Lazada" },
+  { keywords: ["ปตท", "ptt"], display: "PTT" },
+  { keywords: ["บางจาก", "bangchak"], display: "Bangchak" },
+  { keywords: ["เชลล์", "shell"], display: "Shell" },
+  { keywords: ["โลตัส", "lotus"], display: "Lotus's" },
+  { keywords: ["บิ๊กซี", "big c", "bigc"], display: "Big C" },
+  { keywords: ["แม็คโคร", "makro"], display: "Makro" },
+  { keywords: ["เซ็นทรัล", "central"], display: "Central" },
+  { keywords: ["สยาม", "siam"], display: "Siam" },
+  { keywords: ["แมคโดนัลด์", "mcdonald"], display: "McDonald's" },
+  { keywords: ["เคเอฟซี", "kfc"], display: "KFC" },
+  { keywords: ["เนตฟลิกซ์", "เน็ตฟลิกซ์", "netflix"], display: "Netflix" },
+  { keywords: ["สปอติฟาย", "spotify"], display: "Spotify" },
+  { keywords: ["แอปเปิล", "apple"], display: "Apple" },
+];
 
 const CATEGORY_KEYWORDS: Record<string, string[]> = {
   food: [
@@ -44,9 +85,11 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
     "ส้มตำ",
     "บุฟเฟ่ต์",
     "สตาร์บัค",
+    "อเมซอน",
     "คาเฟ่",
     "น้ำดื่ม",
     "เซเว่น",
+    "ไลน์แมน",
     "food",
     "dining",
     "coffee",
@@ -62,6 +105,9 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   transport: [
     "น้ำมัน",
     "เติมน้ำมัน",
+    "ปตท",
+    "บางจาก",
+    "เชลล์",
     "รถ",
     "แท็กซี่",
     "แกร็บ",
@@ -96,6 +142,8 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
     "บิล",
     "คอนโด",
     "ผ่อนบ้าน",
+    "เนตฟลิกซ์",
+    "เน็ตฟลิกซ์",
     "housing",
     "rent",
     "electric",
@@ -116,6 +164,10 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
     "ลาซาด้า",
     "ห้าง",
     "ของใช้",
+    "โลตัส",
+    "บิ๊กซี",
+    "แม็คโคร",
+    "เซ็นทรัล",
     "shopping",
     "shopee",
     "lazada",
@@ -158,7 +210,6 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
 function extractAmount(text: string): number | null {
   const cleaned = text.replace(/,/g, "");
 
-  // Match number + Thai/EN multiplier (e.g., "2 พัน", "1.5 หมื่น", "500k")
   const multMatch = cleaned.match(
     /(\d+(?:\.\d+)?)\s*(ร้อย|พัน|หมื่น|แสน|ล้าน|k|K|m|M)/
   );
@@ -179,7 +230,6 @@ function extractAmount(text: string): number | null {
     return base * (factors[unit] || 1);
   }
 
-  // Standard number match (prefer number near currency words or largest standalone number)
   const numMatches = cleaned.match(/\d+(?:\.\d+)?/g);
   if (!numMatches || numMatches.length === 0) return null;
 
@@ -196,6 +246,105 @@ function extractDate(text: string): string {
     now.setDate(now.getDate() - 1);
   }
   return now.toISOString().slice(0, 10);
+}
+
+/**
+ * Find all accounts mentioned in the spoken text, ordered by position in text.
+ * Supports exact account names, partial words, account types, and Thai/EN bank aliases.
+ */
+function matchAccountsInOrder(
+  lowerText: string,
+  accounts: AccountWithBalance[]
+): string[] {
+  const matches: { id: string; index: number }[] = [];
+
+  for (const acc of accounts) {
+    const accLower = acc.name.toLowerCase();
+    let bestIndex = -1;
+
+    // 1. Direct full name match
+    const directIdx = lowerText.indexOf(accLower);
+    if (directIdx !== -1) {
+      bestIndex = directIdx;
+    }
+
+    // 2. Partial word match (words >= 3 chars in account name)
+    if (bestIndex === -1) {
+      const tokens = accLower.split(/[\s\-_]+/).filter((w) => w.length >= 3);
+      for (const tok of tokens) {
+        const idx = lowerText.indexOf(tok);
+        if (idx !== -1 && (bestIndex === -1 || idx < bestIndex)) {
+          bestIndex = idx;
+        }
+      }
+    }
+
+    // 3. Alias group match (e.g., user says "กสิกร" -> matches account named "KBank Savings")
+    if (bestIndex === -1) {
+      for (const group of ACCOUNT_ALIAS_GROUPS) {
+        const accMatchesGroup =
+          group.some((alias) => accLower.includes(alias)) ||
+          (acc.type === "cash" && group.includes("cash")) ||
+          (acc.type === "credit" && group.includes("credit")) ||
+          (acc.type === "investment" && group.includes("investment"));
+
+        if (accMatchesGroup) {
+          for (const alias of group) {
+            const idx = lowerText.indexOf(alias);
+            if (idx !== -1 && (bestIndex === -1 || idx < bestIndex)) {
+              bestIndex = idx;
+            }
+          }
+        }
+      }
+    }
+
+    if (bestIndex !== -1) {
+      matches.push({ id: acc.id, index: bestIndex });
+    }
+  }
+
+  matches.sort((a, b) => a.index - b.index);
+  return Array.from(new Set(matches.map((m) => m.id)));
+}
+
+function extractPayee(
+  text: string,
+  lowerText: string,
+  accounts: AccountWithBalance[]
+): string | null {
+  // 1. Known merchant/brand match
+  for (const merchant of KNOWN_MERCHANTS) {
+    if (merchant.keywords.some((kw) => lowerText.includes(kw))) {
+      return merchant.display;
+    }
+  }
+
+  // 2. Preposition patterns in Thai & English (e.g., "ที่ร้านป้าแดง", "ให้คุณเอ", "จากบริษัท", "at Tesco")
+  const patterns = [
+    /(?:ที่ร้าน|ร้าน|ที่|ให้|กับ|จาก)\s*([^\d,]+?)(?=\s*(?:\d|บาท|ดอลลาร์|ผ่าน|ด้วย|บัญชี|บัตร|เมื่อวาน|วันนี้|$))/i,
+    /(?:\bat\b|\bto\b|\bfrom\b)\s+([a-zA-Z0-9\s&'.-]+?)(?=\s*(?:\d|baht|usd|via|with|using|yesterday|today|$))/i,
+  ];
+
+  const accNames = accounts.map((a) => a.name.toLowerCase());
+  const allBankAliases = ACCOUNT_ALIAS_GROUPS.flat();
+
+  for (const regex of patterns) {
+    const m = text.match(regex);
+    if (m && m[1]) {
+      const candidate = m[1].trim().replace(/^(?:ร้าน|คุณ)\s*/i, (p) => p);
+      const candLower = candidate.toLowerCase();
+      // Ignore if the matched phrase is actually a bank/account name
+      const isAccountWord =
+        accNames.some((n) => candLower.includes(n)) ||
+        allBankAliases.some((a) => candLower === a);
+      if (candidate.length >= 2 && candidate.length <= 40 && !isAccountWord) {
+        return candidate;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function parseVoiceTranscript(
@@ -218,21 +367,23 @@ export function parseVoiceTranscript(
   const amount = extractAmount(text);
   const date = extractDate(text);
 
-  // 3. Match account by name
-  let accountId: string | null = null;
-  for (const acc of accounts) {
-    if (acc.name && lower.includes(acc.name.toLowerCase())) {
-      accountId = acc.id;
-      break;
-    }
-  }
+  // 3. Match accounts (supports from -> to for transfers)
+  const matchedAccounts = matchAccountsInOrder(lower, accounts);
+  const accountId = matchedAccounts[0] ?? null;
+  const toAccountId =
+    type === "transfer" && matchedAccounts.length >= 2
+      ? matchedAccounts[1]
+      : null;
 
-  // 4. Match category (only for income/expense)
+  // 4. Match payee / merchant
+  const payee =
+    type === "transfer" ? null : extractPayee(text, lower, accounts);
+
+  // 5. Match category (only for income/expense)
   let categoryId: string | null = null;
   if (type !== "transfer") {
     const eligible = categories.filter((c) => c.type === type);
 
-    // Direct match with user's category name first
     for (const cat of eligible) {
       if (lower.includes(cat.name.toLowerCase())) {
         categoryId = cat.id;
@@ -240,7 +391,6 @@ export function parseVoiceTranscript(
       }
     }
 
-    // Keyword group match
     if (!categoryId) {
       for (const [groupKey, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
         if (keywords.some((kw) => lower.includes(kw))) {
@@ -261,6 +411,8 @@ export function parseVoiceTranscript(
     amount,
     categoryId,
     accountId,
+    toAccountId,
+    payee,
     date,
     note: text,
     transcript: text,
