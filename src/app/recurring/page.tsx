@@ -5,8 +5,10 @@ import {
   Calendar,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   List,
   Pencil,
   Plus,
@@ -17,7 +19,12 @@ import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
-import { CURRENCIES, formatMoney, getApproxRate } from "@/lib/currency";
+import {
+  CURRENCIES,
+  formatMoney,
+  getApproxRate,
+  getCurrencyInfo,
+} from "@/lib/currency";
 import {
   computeMonthlyEquivalent,
   formatScheduleRule,
@@ -58,12 +65,34 @@ export default function RecurringPage() {
   const [categoryId, setCategoryId] = useState("");
   const [frequency, setFrequency] = useState<RecurringFrequency>("monthly");
   const [intervalValue, setIntervalValue] = useState("1");
+  const [repeatPreset, setRepeatPreset] = useState<
+    "monthly" | "quarterly" | "weekly" | "yearly" | "custom"
+  >("monthly");
   const [dayOfMonth, setDayOfMonth] = useState("25");
   const [nextDueDate, setNextDueDate] = useState("");
   const [remindBefore, setRemindBefore] = useState("3");
   const [isActive, setIsActive] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const computeNextDateForDay = (day: number): string => {
+    const now = new Date();
+    let y = now.getFullYear();
+    let m = now.getMonth();
+    const clampedThisMonth = Math.min(day, new Date(y, m + 1, 0).getDate());
+    if (clampedThisMonth < now.getDate()) {
+      m += 1;
+      if (m > 11) {
+        m = 0;
+        y += 1;
+      }
+    }
+    const clampedTarget = Math.min(day, new Date(y, m + 1, 0).getDate());
+    return `${y}-${String(m + 1).padStart(2, "0")}-${String(
+      clampedTarget
+    ).padStart(2, "0")}`;
+  };
 
   useEffect(() => {
     const now = new Date();
@@ -154,19 +183,23 @@ export default function RecurringPage() {
   }, [calMonth, recurringBills]);
 
   const openNew = () => {
+    const todayDay = new Date().getDate();
+    const defaultAcc = accounts[0];
     setEditing(null);
     setTitle("");
     setType("expense");
     setAmount("");
-    setCurrency(baseCurrency);
-    setAccountId(accounts[0]?.id || "");
+    setCurrency(defaultAcc?.currency || baseCurrency);
+    setAccountId(defaultAcc?.id || "");
     setCategoryId("");
     setFrequency("monthly");
     setIntervalValue("1");
-    setDayOfMonth(String(new Date().getDate()));
-    setNextDueDate(new Date().toISOString().slice(0, 10));
+    setRepeatPreset("monthly");
+    setDayOfMonth(String(todayDay));
+    setNextDueDate(computeNextDateForDay(todayDay));
     setRemindBefore("3");
     setIsActive(true);
+    setShowAdvanced(false);
     setFormError(null);
     setModalOpen(true);
   };
@@ -180,15 +213,61 @@ export default function RecurringPage() {
     setAccountId(bill.account_id || "");
     setCategoryId(bill.category_id || "");
     setFrequency(bill.frequency);
-    setIntervalValue(String(bill.interval_value || 1));
+    const iv = bill.interval_value || 1;
+    setIntervalValue(String(iv));
+    if (bill.frequency === "monthly" && iv === 1) setRepeatPreset("monthly");
+    else if (bill.frequency === "monthly" && iv === 3)
+      setRepeatPreset("quarterly");
+    else if (bill.frequency === "weekly" && iv === 1) setRepeatPreset("weekly");
+    else if (bill.frequency === "yearly" && iv === 1) setRepeatPreset("yearly");
+    else setRepeatPreset("custom");
     setDayOfMonth(
-      bill.day_of_month ? String(bill.day_of_month) : bill.next_due_date.slice(8, 10)
+      bill.day_of_month
+        ? String(bill.day_of_month)
+        : bill.next_due_date.slice(8, 10)
     );
     setNextDueDate(bill.next_due_date);
     setRemindBefore(String(bill.remind_days_before ?? 3));
     setIsActive(bill.is_active);
+    setShowAdvanced(false);
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const applyQuickPreset = (preset: {
+    label: string;
+    type: "expense" | "income";
+    catHint: string;
+  }) => {
+    setTitle(preset.label);
+    setType(preset.type);
+    const matched = categories.find(
+      (c) =>
+        c.type === preset.type &&
+        c.name.toLowerCase().includes(preset.catHint)
+    );
+    if (matched) setCategoryId(matched.id);
+  };
+
+  const selectRepeatPreset = (
+    p: "monthly" | "quarterly" | "weekly" | "yearly" | "custom"
+  ) => {
+    setRepeatPreset(p);
+    if (p === "monthly") {
+      setFrequency("monthly");
+      setIntervalValue("1");
+      setNextDueDate(computeNextDateForDay(Number(dayOfMonth) || 1));
+    } else if (p === "quarterly") {
+      setFrequency("monthly");
+      setIntervalValue("3");
+      setNextDueDate(computeNextDateForDay(Number(dayOfMonth) || 1));
+    } else if (p === "weekly") {
+      setFrequency("weekly");
+      setIntervalValue("1");
+    } else if (p === "yearly") {
+      setFrequency("yearly");
+      setIntervalValue("1");
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -594,8 +673,8 @@ export default function RecurringPage() {
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-4">
-              {/* Type */}
+            <form onSubmit={handleSave} className="space-y-3.5">
+              {/* Type Switcher */}
               <div className="grid grid-cols-2 gap-1 p-1 bg-muted-bg rounded-xl">
                 <button
                   type="button"
@@ -603,7 +682,7 @@ export default function RecurringPage() {
                     setType("expense");
                     setCategoryId("");
                   }}
-                  className={`py-2 text-xs font-medium rounded-lg transition cursor-pointer ${
+                  className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${
                     type === "expense"
                       ? "bg-rose-500 text-white shadow-sm"
                       : "text-muted"
@@ -617,7 +696,7 @@ export default function RecurringPage() {
                     setType("income");
                     setCategoryId("");
                   }}
-                  className={`py-2 text-xs font-medium rounded-lg transition cursor-pointer ${
+                  className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${
                     type === "income"
                       ? "bg-emerald-600 text-white shadow-sm"
                       : "text-muted"
@@ -627,10 +706,34 @@ export default function RecurringPage() {
                 </button>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-muted mb-1">
-                  {t("billTitle")}
-                </label>
+              {/* 1-Tap Quick Presets (when adding new) */}
+              {!editing && (
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: t("presetCredit"), type: "expense" as const, catHint: "housing" },
+                    { label: t("presetInternet"), type: "expense" as const, catHint: "housing" },
+                    { label: t("presetSub"), type: "expense" as const, catHint: "housing" },
+                    { label: t("presetRent"), type: "expense" as const, catHint: "housing" },
+                    { label: t("presetSalary"), type: "income" as const, catHint: "salary" },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => applyQuickPreset(p)}
+                      className={`px-2.5 py-1 rounded-full border text-[11px] font-medium transition cursor-pointer ${
+                        title === p.label
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : "border-card-border bg-muted-bg/50 text-muted hover:text-foreground"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Title + Big Amount */}
+              <div className="space-y-2.5">
                 <input
                   type="text"
                   required
@@ -639,13 +742,11 @@ export default function RecurringPage() {
                   placeholder={t("billTitlePlaceholder")}
                   className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
                 />
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("budgetAmount")}
-                  </label>
+                <div className="rounded-xl bg-muted-bg/60 border border-card-border px-3.5 py-2.5 flex items-center gap-2">
+                  <span className="text-xl font-bold text-muted">
+                    {getCurrencyInfo(currency).symbol}
+                  </span>
                   <input
                     type="number"
                     step="any"
@@ -654,127 +755,141 @@ export default function RecurringPage() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                    aria-label={t("amountLabel")}
+                    className="w-full bg-transparent text-2xl font-bold tabular-nums outline-none placeholder:text-muted/40"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("currency")}
-                  </label>
-                  <select
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                  >
-                    {CURRENCIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code} ({c.symbol})
-                      </option>
-                    ))}
-                  </select>
+                  <span className="text-xs font-semibold text-muted px-2 py-0.5 rounded-lg bg-card border border-card-border">
+                    {currency}
+                  </span>
                 </div>
               </div>
 
-              {/* Dynamic Repeat Rule */}
-              <div className="rounded-xl border border-card-border bg-muted-bg/40 p-3.5 space-y-3">
-                <label className="block text-xs font-semibold text-foreground">
-                  {t("repeatEvery")}
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="number"
-                    min="1"
-                    max="99"
-                    value={intervalValue}
-                    onChange={(e) => setIntervalValue(e.target.value)}
-                    className="rounded-xl border border-card-border bg-background px-3 py-2 text-sm text-center font-semibold tabular-nums outline-none focus:border-emerald-500"
-                  />
-                  <select
-                    value={frequency}
-                    onChange={(e) =>
-                      setFrequency(e.target.value as RecurringFrequency)
-                    }
-                    className="col-span-2 rounded-xl border border-card-border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
-                  >
-                    <option value="monthly">{t("freqMonthly")}</option>
-                    <option value="weekly">{t("freqWeekly")}</option>
-                    <option value="daily">{t("freqDaily")}</option>
-                    <option value="yearly">{t("freqYearly")}</option>
-                  </select>
+              {/* 1-Click Repeat Chips + Smart Day/Date */}
+              <div className="rounded-xl border border-card-border bg-muted-bg/40 p-3 space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { key: "monthly", label: t("repeatMonthly") },
+                      { key: "quarterly", label: t("repeatQuarterly") },
+                      { key: "weekly", label: t("repeatWeekly") },
+                      { key: "yearly", label: t("repeatYearly") },
+                      { key: "custom", label: t("repeatCustom") },
+                    ] as const
+                  ).map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={() => selectRepeatPreset(chip.key)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                        repeatPreset === chip.key
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "bg-card border border-card-border text-muted hover:text-foreground"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  {frequency === "monthly" && (
-                    <div>
-                      <label className="block text-[11px] font-medium text-muted mb-1">
-                        {t("dayOfMonth")}
-                      </label>
+                {repeatPreset === "custom" && (
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      value={intervalValue}
+                      onChange={(e) => setIntervalValue(e.target.value)}
+                      className="rounded-xl border border-card-border bg-background px-3 py-1.5 text-sm text-center font-semibold tabular-nums outline-none focus:border-emerald-500"
+                    />
+                    <select
+                      value={frequency}
+                      onChange={(e) =>
+                        setFrequency(e.target.value as RecurringFrequency)
+                      }
+                      className="col-span-2 rounded-xl border border-card-border bg-background px-3 py-1.5 text-sm outline-none focus:border-emerald-500"
+                    >
+                      <option value="monthly">{t("freqMonthly")}</option>
+                      <option value="weekly">{t("freqWeekly")}</option>
+                      <option value="daily">{t("freqDaily")}</option>
+                      <option value="yearly">{t("freqYearly")}</option>
+                    </select>
+                  </div>
+                )}
+
+                {frequency === "monthly" ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-medium text-muted">
+                      {t("payOnDay")}
+                    </span>
+                    <div className="flex items-center gap-2">
                       <input
                         type="number"
                         min="1"
                         max="31"
                         value={dayOfMonth}
-                        onChange={(e) => setDayOfMonth(e.target.value)}
-                        className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-500"
+                        onChange={(e) => {
+                          setDayOfMonth(e.target.value);
+                          const d = Math.min(
+                            31,
+                            Math.max(1, Number(e.target.value) || 1)
+                          );
+                          setNextDueDate(computeNextDateForDay(d));
+                        }}
+                        className="w-20 rounded-xl border border-card-border bg-background px-3 py-1.5 text-sm text-center font-semibold tabular-nums outline-none focus:border-emerald-500"
                       />
                     </div>
-                  )}
-                  <div className={frequency === "monthly" ? "" : "col-span-2"}>
-                    <label className="block text-[11px] font-medium text-muted mb-1">
-                      {t("remindBefore")}
-                    </label>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-medium text-muted">
+                      {t("nextDueDate")}
+                    </span>
                     <input
-                      type="number"
-                      min="0"
-                      max="30"
-                      value={remindBefore}
-                      onChange={(e) => setRemindBefore(e.target.value)}
-                      className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm tabular-nums outline-none focus:border-emerald-500"
+                      type="date"
+                      required
+                      value={nextDueDate}
+                      onChange={(e) => setNextDueDate(e.target.value)}
+                      className="rounded-xl border border-card-border bg-background px-3 py-1.5 text-sm outline-none focus:border-emerald-500"
                     />
                   </div>
+                )}
+
+                {/* Live Summary Line */}
+                <div className="pt-2 border-t border-card-border/70 flex items-center justify-between text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  <span>
+                    📅 {t("summaryNextDue")}: {nextDueDate}
+                  </span>
+                  <span>
+                    🔔 {t("summaryRemind")} {remindBefore} {t("daysUnit")}
+                  </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("nextDueDate")}
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={nextDueDate}
-                    onChange={(e) => setNextDueDate(e.target.value)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("account")}
-                  </label>
-                  <select
-                    value={accountId}
-                    onChange={(e) => setAccountId(e.target.value)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                  >
-                    <option value="">{t("optional")}</option>
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} ({a.currency})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              {/* Account + Category side-by-side */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={accountId}
+                  onChange={(e) => {
+                    setAccountId(e.target.value);
+                    const acc = accounts.find((a) => a.id === e.target.value);
+                    if (acc) setCurrency(acc.currency);
+                  }}
+                  aria-label={t("account")}
+                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-xs sm:text-sm outline-none focus:border-emerald-500"
+                >
+                  <option value="">{t("account")}</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.currency})
+                    </option>
+                  ))}
+                </select>
 
-              <div>
-                <label className="block text-xs font-medium text-muted mb-1">
-                  {t("category")}
-                </label>
                 <select
                   value={categoryId}
                   onChange={(e) => setCategoryId(e.target.value)}
-                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  aria-label={t("category")}
+                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-xs sm:text-sm outline-none focus:border-emerald-500"
                 >
                   <option value="">{t("selectCategory")}</option>
                   {filteredCategories.map((c) => (
@@ -785,17 +900,80 @@ export default function RecurringPage() {
                 </select>
               </div>
 
-              <label className="flex items-center gap-3 rounded-xl border border-card-border bg-muted-bg/40 p-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-4 w-4 accent-emerald-600 rounded"
-                />
-                <span className="text-xs font-medium">{t("billActive")}</span>
-              </label>
+              {/* Collapsible Advanced Options */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition cursor-pointer"
+                >
+                  {showAdvanced ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                  {showAdvanced ? t("hideAdvanced") : t("advancedOptions")}
+                </button>
 
-              <div className="flex gap-2 pt-2">
+                {showAdvanced && (
+                  <div className="mt-2.5 space-y-2.5 pt-2.5 border-t border-card-border">
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">
+                          {t("remindBefore")}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="30"
+                          value={remindBefore}
+                          onChange={(e) => setRemindBefore(e.target.value)}
+                          className="w-full rounded-xl border border-card-border bg-background px-2.5 py-1.5 text-xs tabular-nums outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">
+                          {t("currency")}
+                        </label>
+                        <select
+                          value={currency}
+                          onChange={(e) => setCurrency(e.target.value)}
+                          className="w-full rounded-xl border border-card-border bg-background px-2 py-1.5 text-xs outline-none"
+                        >
+                          {CURRENCIES.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.code}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">
+                          {t("nextDueDate")}
+                        </label>
+                        <input
+                          type="date"
+                          value={nextDueDate}
+                          onChange={(e) => setNextDueDate(e.target.value)}
+                          className="w-full rounded-xl border border-card-border bg-background px-2 py-1.5 text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2.5 text-xs font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isActive}
+                        onChange={(e) => setIsActive(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-600 rounded"
+                      />
+                      <span>{t("billActive")}</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2 pt-1">
                 {editing && (
                   <button
                     type="button"
