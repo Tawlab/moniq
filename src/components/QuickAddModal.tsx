@@ -284,7 +284,9 @@ export function QuickAddModal() {
       await refreshData();
       closeQuickAdd();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      const msg = (err as { message?: string })?.message || "Failed to save";
+      const code = (err as { code?: string })?.code;
+      setError(code ? `${msg} (${code})` : msg);
     } finally {
       setSaving(false);
     }

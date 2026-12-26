@@ -143,9 +143,11 @@ export default function AccountsPage() {
       await refreshData();
       setModalOpen(false);
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : "Failed to save account"
-      );
+      const msg =
+        (err as { message?: string; details?: string; code?: string })
+          ?.message || "Failed to save account";
+      const code = (err as { code?: string })?.code;
+      setFormError(code ? `${msg} (${code})` : msg);
     } finally {
       setSaving(false);
     }
@@ -163,9 +165,9 @@ export default function AccountsPage() {
       await refreshData();
       setModalOpen(false);
     } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : "Failed to archive account"
-      );
+      const msg =
+        (err as { message?: string })?.message || "Failed to archive account";
+      setFormError(msg);
     } finally {
       setSaving(false);
     }
