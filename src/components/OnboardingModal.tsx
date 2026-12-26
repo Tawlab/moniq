@@ -18,6 +18,7 @@ export function OnboardingModal() {
     profile?.base_currency || "THB"
   );
   const [accountName, setAccountName] = useState("Main Bank");
+  const [accountNumber, setAccountNumber] = useState("");
   const [accountType, setAccountType] = useState<AccountType>("bank");
   const [initialBalance, setInitialBalance] = useState("0");
   const [saving, setSaving] = useState(false);
@@ -66,6 +67,7 @@ export function OnboardingModal() {
       const { error: accErr } = await supabase.from("accounts").insert({
         user_id: user.id,
         name: accountName.trim() || "Main Account",
+        account_number: accountNumber.trim() || null,
         type: accountType,
         currency: baseCurrency,
         initial_balance: Number(initialBalance) || 0,
@@ -168,6 +170,19 @@ export function OnboardingModal() {
                 onChange={(e) => setAccountName(e.target.value)}
                 placeholder={t("accountNamePlaceholder")}
                 className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1.5">
+                {t("accountNumber")}
+              </label>
+              <input
+                type="text"
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                placeholder={t("accountNumberPlaceholder")}
+                className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm font-mono tabular-nums outline-none focus:border-emerald-500"
               />
             </div>
 

@@ -21,6 +21,7 @@ export interface Account {
   id: string;
   user_id: string;
   name: string;
+  account_number: string | null;
   type: AccountType;
   currency: string;
   initial_balance: number;

@@ -29,12 +29,14 @@ export default function AccountsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AccountWithBalance | null>(null);
   const [name, setName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
   const [type, setType] = useState<AccountType>("bank");
   const [currency, setCurrency] = useState(baseCurrency);
   const [initialBalance, setInitialBalance] = useState("0");
   const [creditLimit, setCreditLimit] = useState("");
   const [color, setColor] = useState(ACCOUNT_COLORS[0]);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const typeLabel = (accType: AccountType) => {
     switch (accType) {
@@ -88,22 +90,26 @@ export default function AccountsPage() {
   const openNew = () => {
     setEditing(null);
     setName("");
+    setAccountNumber("");
     setType("bank");
     setCurrency(baseCurrency);
     setInitialBalance("0");
     setCreditLimit("");
     setColor(ACCOUNT_COLORS[0]);
+    setFormError(null);
     setModalOpen(true);
   };
 
   const openEdit = (acc: AccountWithBalance) => {
     setEditing(acc);
     setName(acc.name);
+    setAccountNumber(acc.account_number || "");
     setType(acc.type);
     setCurrency(acc.currency);
     setInitialBalance(String(acc.initial_balance));
     setCreditLimit(acc.credit_limit != null ? String(acc.credit_limit) : "");
     setColor(acc.color || ACCOUNT_COLORS[0]);
+    setFormError(null);
     setModalOpen(true);
   };
 
@@ -111,10 +117,12 @@ export default function AccountsPage() {
     e.preventDefault();
     if (!user || !name.trim()) return;
     setSaving(true);
+    setFormError(null);
     try {
       const payload = {
         user_id: user.id,
         name: name.trim(),
+        account_number: accountNumber.trim() || null,
         type,
         currency,
         initial_balance: Number(initialBalance) || 0,
@@ -123,12 +131,21 @@ export default function AccountsPage() {
         color,
       };
       if (editing) {
-        await supabase.from("accounts").update(payload).eq("id", editing.id);
+        const { error } = await supabase
+          .from("accounts")
+          .update(payload)
+          .eq("id", editing.id);
+        if (error) throw error;
       } else {
-        await supabase.from("accounts").insert(payload);
+        const { error } = await supabase.from("accounts").insert(payload);
+        if (error) throw error;
       }
       await refreshData();
       setModalOpen(false);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Failed to save account"
+      );
     } finally {
       setSaving(false);
     }
@@ -136,13 +153,19 @@ export default function AccountsPage() {
 
   const handleArchive = async (id: string) => {
     setSaving(true);
+    setFormError(null);
     try {
-      await supabase
+      const { error } = await supabase
         .from("accounts")
         .update({ is_archived: true })
         .eq("id", id);
+      if (error) throw error;
       await refreshData();
       setModalOpen(false);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Failed to archive account"
+      );
     } finally {
       setSaving(false);
     }
@@ -250,6 +273,11 @@ export default function AccountsPage() {
                             <p className="text-xs text-muted">
                               {typeLabel(acc.type)} · {acc.currency}
                             </p>
+                            {acc.account_number && (
+                              <p className="text-[11px] text-muted font-mono tabular-nums mt-0.5">
+                                {acc.account_number}
+                              </p>
+                            )}
                           </div>
                         </div>
                         <Pencil className="h-3.5 w-3.5 text-muted opacity-0 group-hover:opacity-100 transition" />
@@ -325,6 +353,12 @@ export default function AccountsPage() {
               </button>
             </div>
 
+            {formError && (
+              <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">
+                {formError}
+              </div>
+            )}
+
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">
@@ -337,6 +371,19 @@ export default function AccountsPage() {
                   onChange={(e) => setName(e.target.value)}
                   placeholder={t("accountNamePlaceholder")}
                   className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">
+                  {t("accountNumber")}
+                </label>
+                <input
+                  type="text"
+                  value={accountNumber}
+                  onChange={(e) => setAccountNumber(e.target.value)}
+                  placeholder={t("accountNumberPlaceholder")}
+                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm font-mono tabular-nums outline-none focus:border-emerald-500"
                 />
               </div>
 
