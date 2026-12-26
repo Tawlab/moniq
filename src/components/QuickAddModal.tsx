@@ -49,6 +49,9 @@ export function QuickAddModal() {
   const supabase = getSupabase();
   const amountRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const manualStopRef = useRef(false);
+  const accumulatedTranscriptRef = useRef("");
+  const latestTranscriptRef = useRef("");
 
   const [listening, setListening] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState("");
@@ -85,12 +88,15 @@ export function QuickAddModal() {
 
   useEffect(() => {
     if (!quickAddOpen) {
+      manualStopRef.current = true;
       recognitionRef.current?.stop();
       setListening(false);
       return;
     }
     setError(null);
     setVoiceTranscript("");
+    accumulatedTranscriptRef.current = "";
+    latestTranscriptRef.current = "";
 
     if (editingTransaction) {
       setType(editingTransaction.type);
@@ -164,10 +170,27 @@ export function QuickAddModal() {
 
   if (!quickAddOpen || !user) return null;
 
+  const applyParsedTranscript = (fullText: string) => {
+    const cleaned = fullText.trim();
+    if (!cleaned) return;
+    const parsed = parseVoiceTranscript(cleaned, accounts, categories);
+    setType(parsed.type);
+    if (parsed.amount != null) setAmount(String(parsed.amount));
+    if (parsed.categoryId) setCategoryId(parsed.categoryId);
+    if (parsed.accountId) setAccountId(parsed.accountId);
+    if (parsed.toAccountId) setToAccountId(parsed.toAccountId);
+    if (parsed.payee) setPayee(parsed.payee);
+    if (parsed.date) setDate(parsed.date);
+    setNote(parsed.note);
+    setShowMore(true);
+  };
+
   const toggleVoiceInput = () => {
     if (listening) {
+      manualStopRef.current = true;
       recognitionRef.current?.stop();
       setListening(false);
+      applyParsedTranscript(latestTranscriptRef.current);
       return;
     }
 
@@ -182,45 +205,59 @@ export function QuickAddModal() {
     }
 
     setError(null);
-    const recognition = new SpeechRec();
-    recognition.lang = locale === "th" ? "th-TH" : "en-US";
-    recognition.interimResults = true;
-    recognition.continuous = false;
+    setVoiceTranscript("");
+    manualStopRef.current = false;
+    accumulatedTranscriptRef.current = "";
+    latestTranscriptRef.current = "";
 
-    let latestText = "";
+    const startSession = () => {
+      const recognition = new SpeechRec();
+      recognition.lang = locale === "th" ? "th-TH" : "en-US";
+      recognition.interimResults = true;
+      recognition.continuous = true;
 
-    recognition.onresult = (event) => {
-      let combined = "";
-      for (let i = 0; i < event.results.length; i++) {
-        combined += event.results[i][0].transcript;
-      }
-      latestText = combined.trim();
-      setVoiceTranscript(latestText);
+      recognition.onresult = (event) => {
+        let sessionFinal = "";
+        let sessionInterim = "";
+        for (let i = 0; i < event.results.length; i++) {
+          const chunk = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            sessionFinal += chunk + " ";
+          } else {
+            sessionInterim += chunk;
+          }
+        }
+        const combined = `${accumulatedTranscriptRef.current} ${sessionFinal}${sessionInterim}`
+          .replace(/\s+/g, " ")
+          .trim();
+        latestTranscriptRef.current = combined;
+        setVoiceTranscript(combined);
+      };
+
+      recognition.onerror = () => {
+        manualStopRef.current = true;
+        setListening(false);
+        setError(t("voiceError"));
+      };
+
+      recognition.onend = () => {
+        if (!manualStopRef.current) {
+          // Browser timed out on silence — keep accumulated text and continue listening until user clicks Stop
+          accumulatedTranscriptRef.current = latestTranscriptRef.current;
+          try {
+            startSession();
+          } catch {
+            setListening(false);
+          }
+        }
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
     };
 
-    recognition.onerror = () => {
-      setListening(false);
-      setError(t("voiceError"));
-    };
-
-    recognition.onend = () => {
-      setListening(false);
-      if (!latestText) return;
-      const parsed = parseVoiceTranscript(latestText, accounts, categories);
-      setType(parsed.type);
-      if (parsed.amount != null) setAmount(String(parsed.amount));
-      if (parsed.categoryId) setCategoryId(parsed.categoryId);
-      if (parsed.accountId) setAccountId(parsed.accountId);
-      if (parsed.toAccountId) setToAccountId(parsed.toAccountId);
-      if (parsed.payee) setPayee(parsed.payee);
-      if (parsed.date) setDate(parsed.date);
-      setNote(parsed.note);
-      setShowMore(true);
-    };
-
-    recognitionRef.current = recognition;
     setListening(true);
-    recognition.start();
+    startSession();
   };
 
   const isForeignCurrency =
