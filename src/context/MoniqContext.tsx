@@ -118,14 +118,25 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
 
-    supabase.auth.getUser().then(({ data }) => {
+    const initAuth = async () => {
+      // Handle automatic confirmation redirect (?code=...) from email button
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code");
+      if (code) {
+        await supabase.auth.exchangeCodeForSession(code);
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+
+      const { data } = await supabase.auth.getUser();
       if (!active) return;
       setUser(data.user ?? null);
       setAuthReady(true);
       if (data.user) {
         fetchAll(data.user.id);
       }
-    });
+    };
+
+    initAuth();
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
