@@ -34,12 +34,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ready: true,
     },
     { href: "/accounts", label: t("navAccounts"), icon: Wallet, ready: true },
-    { href: "/budgets", label: t("navBudgets"), icon: PieChart, ready: false },
+    { href: "/budgets", label: t("navBudgets"), icon: PieChart, ready: true },
     {
       href: "/analytics",
       label: t("navAnalytics"),
       icon: BarChart3,
-      ready: false,
+      ready: true,
     },
   ];
 
@@ -218,10 +218,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span>{t("navAccounts")}</span>
           </Link>
 
-          <div className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted/40">
+          <Link
+            href="/analytics"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+              pathname === "/analytics" ? "text-emerald-500" : "text-muted"
+            }`}
+          >
             <BarChart3 className="h-5 w-5" />
             <span>{t("navReports")}</span>
-          </div>
+          </Link>
         </div>
       </nav>
 

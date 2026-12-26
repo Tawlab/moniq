@@ -67,3 +67,16 @@ export interface Transaction {
   is_cleared: boolean;
   created_at: string;
 }
+
+export type BudgetPeriod = "weekly" | "monthly" | "yearly";
+
+export interface Budget {
+  id: string;
+  user_id: string;
+  category_id: string;
+  amount: number;
+  currency: string;
+  period: BudgetPeriod;
+  rollover: boolean;
+  created_at: string;
+}

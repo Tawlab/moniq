@@ -15,6 +15,7 @@ import { getApproxRate } from "@/lib/currency";
 import type {
   Account,
   AccountWithBalance,
+  Budget,
   Category,
   Profile,
   Transaction,
@@ -26,6 +27,7 @@ interface MoniqContextValue {
   accounts: AccountWithBalance[];
   categories: Category[];
   transactions: Transaction[];
+  budgets: Budget[];
   netWorth: number;
   baseCurrency: string;
   loading: boolean;
@@ -54,6 +56,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
   const [rawAccounts, setRawAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] =
@@ -82,7 +85,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     async (uid: string) => {
       setDataLoading(true);
       try {
-        const [profRes, accRes, catRes, txRes] = await Promise.all([
+        const [profRes, accRes, catRes, txRes, budRes] = await Promise.all([
           supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
           supabase
             .from("accounts")
@@ -102,12 +105,18 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
             .order("date", { ascending: false })
             .order("created_at", { ascending: false })
             .limit(1000),
+          supabase
+            .from("budgets")
+            .select("*")
+            .eq("user_id", uid)
+            .order("created_at", { ascending: true }),
         ]);
 
         if (profRes.data) setProfile(profRes.data as Profile);
         if (accRes.data) setRawAccounts(accRes.data as Account[]);
         if (catRes.data) setCategories(catRes.data as Category[]);
         if (txRes.data) setTransactions(txRes.data as Transaction[]);
+        if (budRes.data) setBudgets(budRes.data as Budget[]);
       } finally {
         setDataLoading(false);
       }
@@ -194,6 +203,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
           setRawAccounts([]);
           setCategories([]);
           setTransactions([]);
+          setBudgets([]);
         }
       }
     );
@@ -305,6 +315,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       accounts,
       categories,
       transactions,
+      budgets,
       netWorth,
       baseCurrency,
       loading: !authReady || dataLoading,
@@ -323,6 +334,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       accounts,
       categories,
       transactions,
+      budgets,
       netWorth,
       baseCurrency,
       authReady,
