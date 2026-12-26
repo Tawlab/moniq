@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -9,8 +9,11 @@ import {
   CalendarClock,
   LayoutDashboard,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   PieChart,
   Plus,
+  Settings,
   Sparkles,
   Wallet,
 } from "lucide-react";
@@ -27,6 +30,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, profile, dueAlerts, loading, signOut, openQuickAdd } =
     useMoniq();
   const { t } = useLanguage();
+
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("moniq_sidebar_collapsed");
+      if (saved === "1") setCollapsed(true);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleSidebar = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("moniq_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const navItems = [
     { href: "/", label: t("navDashboard"), icon: LayoutDashboard, badge: 0 },
@@ -50,6 +76,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: BarChart3,
       badge: 0,
     },
+    {
+      href: "/settings",
+      label: t("navSettings"),
+      icon: Settings,
+      badge: 0,
+    },
   ];
 
   if (loading && !user) {
@@ -69,35 +101,87 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-background text-foreground">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-card-border bg-card">
-        <div className="flex items-center gap-2.5 px-6 h-16 border-b border-card-border">
-          <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-sm">
+      {/* Desktop Sidebar (Collapsible) */}
+      <aside
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 border-r border-card-border bg-card transition-all duration-300 z-30 ${
+          collapsed ? "lg:w-[76px]" : "lg:w-64"
+        }`}
+      >
+        {/* Brand + Collapse Button */}
+        <div
+          className={`flex items-center h-16 border-b border-card-border ${
+            collapsed ? "justify-center px-2" : "gap-2.5 px-4"
+          }`}
+        >
+          <Link
+            href="/"
+            className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-sm shrink-0"
+            title="Moniq"
+          >
             <Sparkles className="h-4 w-4" />
-          </div>
-          <span className="text-lg font-bold tracking-tight">Moniq</span>
-          <div className="ml-auto flex items-center gap-1">
-            <NotificationBell align="left" />
-            <ThemeToggle />
-            <LanguageToggle compact />
-          </div>
+          </Link>
+          {!collapsed && (
+            <>
+              <span className="text-lg font-bold tracking-tight">Moniq</span>
+              <div className="ml-auto flex items-center gap-1">
+                <NotificationBell align="left" />
+                <ThemeToggle />
+                <LanguageToggle compact />
+              </div>
+            </>
+          )}
         </div>
 
-        <div className="p-4">
+        {/* Collapse/Expand Control Row */}
+        <div
+          className={`px-3 pt-3 flex items-center ${
+            collapsed ? "flex-col gap-2" : "gap-2"
+          }`}
+        >
           <button
             type="button"
             onClick={() => openQuickAdd(null)}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white font-medium py-2.5 px-4 text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
+            title={t("addTransaction")}
+            className={`flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white font-medium text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer ${
+              collapsed ? "h-10 w-10 p-0" : "flex-1 py-2.5 px-3.5"
+            }`}
           >
-            <Plus className="h-4 w-4" />
-            {t("addTransaction")}
-            <kbd className="ml-auto hidden xl:inline-block text-[10px] bg-white/15 px-1.5 py-0.5 rounded">
-              N
-            </kbd>
+            <Plus className="h-4 w-4 shrink-0" />
+            {!collapsed && (
+              <>
+                <span className="truncate">{t("addTransaction")}</span>
+                <kbd className="ml-auto hidden xl:inline-block text-[10px] bg-white/15 px-1.5 py-0.5 rounded">
+                  N
+                </kbd>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
+            aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
+            className="h-10 w-10 shrink-0 rounded-xl border border-card-border bg-background hover:bg-muted-bg text-muted hover:text-foreground flex items-center justify-center transition cursor-pointer"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
           </button>
         </div>
 
-        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
+        {/* Collapsed Mini Utility Icons */}
+        {collapsed && (
+          <div className="flex flex-col items-center gap-2 pt-3 pb-1 border-b border-card-border mx-3">
+            <NotificationBell align="left" />
+            <ThemeToggle />
+          </div>
+        )}
+
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -105,16 +189,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                title={collapsed ? item.label : undefined}
+                className={`relative flex items-center rounded-xl text-sm font-medium transition ${
+                  collapsed
+                    ? "justify-center h-10 w-10 mx-auto"
+                    : "gap-3 px-3 py-2.5"
+                } ${
                   active
                     ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                     : "text-muted hover:text-foreground hover:bg-muted-bg"
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span>{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="truncate">{item.label}</span>}
                 {item.badge > 0 && (
-                  <span className="ml-auto px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                  <span
+                    className={`rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center ${
+                      collapsed
+                        ? "absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1"
+                        : "ml-auto px-1.5 py-0.5"
+                    }`}
+                  >
                     {item.badge}
                   </span>
                 )}
@@ -123,51 +218,70 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="p-4 border-t border-card-border">
-          <div className="flex items-center gap-3 mb-3 px-1">
-            <div className="h-8 w-8 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold uppercase">
+        {/* User Profile & Sign Out */}
+        <div className="p-3 border-t border-card-border">
+          <Link
+            href="/settings"
+            title={t("navSettings")}
+            className={`flex items-center rounded-xl hover:bg-muted-bg transition ${
+              collapsed ? "justify-center p-1.5 mb-2" : "gap-3 p-2 mb-2"
+            }`}
+          >
+            <div className="h-8 w-8 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold uppercase shrink-0">
               {(profile?.full_name || user.email || "U")[0]}
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium truncate">
-                {profile?.full_name || t("accountFallback")}
-              </p>
-              <p className="text-xs text-muted truncate">{user.email}</p>
-            </div>
-          </div>
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium truncate">
+                  {profile?.full_name || t("accountFallback")}
+                </p>
+                <p className="text-xs text-muted truncate">{user.email}</p>
+              </div>
+            )}
+          </Link>
           <button
             type="button"
             onClick={signOut}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+            title={t("signOut")}
+            className={`w-full flex items-center rounded-xl text-xs font-medium text-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer ${
+              collapsed ? "justify-center py-2.5" : "gap-2 px-3 py-2"
+            }`}
           >
-            <LogOut className="h-3.5 w-3.5" />
-            {t("signOut")}
+            <LogOut className="h-3.5 w-3.5 shrink-0" />
+            {!collapsed && <span>{t("signOut")}</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
+          collapsed ? "lg:pl-[76px]" : "lg:pl-64"
+        }`}
+      >
         {/* Mobile Top Bar */}
         <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between h-14 px-4 bg-card/85 backdrop-blur-md border-b border-card-border">
-          <div className="flex items-center gap-2">
+          <Link href="/" className="flex items-center gap-2">
             <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white">
               <Sparkles className="h-3.5 w-3.5" />
             </div>
             <span className="font-bold tracking-tight">Moniq</span>
-          </div>
+          </Link>
           <div className="flex items-center gap-1.5">
             <NotificationBell align="right" />
             <ThemeToggle />
             <LanguageToggle compact />
-            <button
-              type="button"
-              onClick={signOut}
-              title={t("signOut")}
-              className="p-2 rounded-lg text-muted hover:text-rose-500 hover:bg-muted-bg transition cursor-pointer"
+            <Link
+              href="/settings"
+              title={t("navSettings")}
+              className={`p-2 rounded-lg transition ${
+                pathname === "/settings"
+                  ? "text-emerald-500 bg-emerald-500/10"
+                  : "text-muted hover:text-foreground hover:bg-muted-bg"
+              }`}
             >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <Settings className="h-4 w-4" />
+            </Link>
           </div>
         </header>
 
