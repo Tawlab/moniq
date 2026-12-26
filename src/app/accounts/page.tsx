@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
-import { CURRENCIES, formatMoney } from "@/lib/currency";
+import { CURRENCIES, formatMoney, getCurrencyInfo } from "@/lib/currency";
 import { getAccountTypeIcon } from "@/lib/icons";
 import type { AccountType, AccountWithBalance } from "@/lib/types";
 
@@ -19,6 +19,20 @@ const ACCOUNT_COLORS = [
   "#f97316",
   "#0f172a",
   "#14b8a6",
+];
+
+const BANK_PRESETS: {
+  label: string;
+  type: AccountType;
+  color: string;
+}[] = [
+  { label: "กสิกรไทย (KBank)", type: "bank", color: "#10b981" },
+  { label: "ไทยพาณิชย์ (SCB)", type: "bank", color: "#8b5cf6" },
+  { label: "กรุงไทย (KTB)", type: "bank", color: "#3b82f6" },
+  { label: "กรุงเทพ (BBL)", type: "bank", color: "#1d4ed8" },
+  { label: "กรุงศรี (BAY)", type: "bank", color: "#eab308" },
+  { label: "เงินสด (Cash)", type: "cash", color: "#14b8a6" },
+  { label: "บัตรเครดิต", type: "credit", color: "#0f172a" },
 ];
 
 export default function AccountsPage() {
@@ -258,8 +272,12 @@ export default function AccountsPage() {
                     <div
                       key={acc.id}
                       onClick={() => openEdit(acc)}
-                      className="group rounded-2xl bg-card border border-card-border hover:border-emerald-500/40 p-4 sm:p-5 card-interactive cursor-pointer"
+                      className="group relative overflow-hidden rounded-2xl bg-card border border-card-border hover:border-emerald-500/40 p-4 sm:p-5 card-interactive cursor-pointer"
                     >
+                      <div
+                        className="absolute inset-x-0 top-0 h-1"
+                        style={{ backgroundColor: acc.color || "#10b981" }}
+                      />
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-center gap-3">
                           <div
@@ -361,7 +379,35 @@ export default function AccountsPage() {
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSave} className="space-y-3.5">
+              {/* 1-Tap Bank / Wallet Presets */}
+              {!editing && (
+                <div className="flex flex-wrap gap-1.5">
+                  {BANK_PRESETS.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setName(p.label);
+                        setType(p.type);
+                        setColor(p.color);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition cursor-pointer ${
+                        name === p.label
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : "border-card-border bg-muted-bg/50 text-muted hover:text-foreground"
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">
                   {t("accountName")}
@@ -376,17 +422,32 @@ export default function AccountsPage() {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-muted mb-1">
-                  {t("accountNumber")}
-                </label>
+              {/* Big Initial Balance Input */}
+              <div className="rounded-xl bg-muted-bg/60 border border-card-border px-3.5 py-2.5 flex items-center gap-2">
+                <span className="text-xl font-bold text-muted">
+                  {getCurrencyInfo(currency).symbol}
+                </span>
                 <input
-                  type="text"
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
-                  placeholder={t("accountNumberPlaceholder")}
-                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm font-mono tabular-nums outline-none focus:border-emerald-500"
+                  type="number"
+                  step="any"
+                  value={initialBalance}
+                  onChange={(e) => setInitialBalance(e.target.value)}
+                  placeholder="0.00"
+                  aria-label={t("initialBalance")}
+                  className="w-full bg-transparent text-2xl font-bold tabular-nums outline-none placeholder:text-muted/40"
                 />
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  aria-label={t("currency")}
+                  className="text-xs font-semibold text-foreground px-2 py-1 rounded-lg bg-card border border-card-border outline-none"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -397,7 +458,7 @@ export default function AccountsPage() {
                   <select
                     value={type}
                     onChange={(e) => setType(e.target.value as AccountType)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
                   >
                     <option value="bank">{t("typeBank")}</option>
                     <option value="cash">{t("typeCash")}</option>
@@ -410,51 +471,33 @@ export default function AccountsPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">
-                    {t("currency")}
+                    {t("accountNumber")}
                   </label>
-                  <select
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                  >
-                    {CURRENCIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code} ({c.symbol})
-                      </option>
-                    ))}
-                  </select>
+                  <input
+                    type="text"
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    placeholder={t("accountNumberPlaceholder")}
+                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm font-mono tabular-nums outline-none focus:border-emerald-500"
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {type === "credit" && (
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">
-                    {t("initialBalance")}
+                    {t("creditLimit")}
                   </label>
                   <input
                     type="number"
                     step="any"
-                    value={initialBalance}
-                    onChange={(e) => setInitialBalance(e.target.value)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                    value={creditLimit}
+                    onChange={(e) => setCreditLimit(e.target.value)}
+                    placeholder={t("optional")}
+                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2 text-sm tabular-nums outline-none focus:border-emerald-500"
                   />
                 </div>
-                {type === "credit" && (
-                  <div>
-                    <label className="block text-xs font-medium text-muted mb-1">
-                      {t("creditLimit")}
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={creditLimit}
-                      onChange={(e) => setCreditLimit(e.target.value)}
-                      placeholder={t("optional")}
-                      className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                )}
-              </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-muted mb-2">

@@ -473,26 +473,35 @@ export default function AnalyticsPage() {
               {t("noDataInRange")}
             </p>
           ) : (
-            <div className="space-y-3">
-              {rankings.topPayees.map((p, idx) => (
-                <div
-                  key={p.name}
-                  className="flex items-center justify-between text-sm"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="h-6 w-6 rounded-lg bg-muted-bg text-xs font-bold flex items-center justify-center text-muted">
-                      {idx + 1}
-                    </span>
-                    <span className="font-medium truncate">{p.name}</span>
-                    <span className="text-xs text-muted">
-                      ({p.count} {t("txCount")})
-                    </span>
+            <div className="space-y-3.5">
+              {rankings.topPayees.map((p, idx) => {
+                const maxVal = rankings.topPayees[0]?.total || 1;
+                const pct = Math.min(100, (p.total / maxVal) * 100);
+                return (
+                  <div key={p.name}>
+                    <div className="flex items-center justify-between text-sm mb-1">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="h-6 w-6 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="font-medium truncate">{p.name}</span>
+                        <span className="text-xs text-muted">
+                          ({p.count} {t("txCount")})
+                        </span>
+                      </div>
+                      <span className="font-semibold tabular-nums ml-2">
+                        {formatMoney(p.total, baseCurrency)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted-bg overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-500/80 transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
-                  <span className="font-semibold tabular-nums ml-2">
-                    {formatMoney(p.total, baseCurrency)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -504,25 +513,34 @@ export default function AnalyticsPage() {
               {t("noDataInRange")}
             </p>
           ) : (
-            <div className="space-y-3">
-              {rankings.topTags.map((tg) => (
-                <div
-                  key={tg.name}
-                  className="flex items-center justify-between text-sm"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-medium">
-                      #{tg.name}
-                    </span>
-                    <span className="text-xs text-muted">
-                      ({tg.count} {t("txCount")})
-                    </span>
+            <div className="space-y-3.5">
+              {rankings.topTags.map((tg) => {
+                const maxVal = rankings.topTags[0]?.total || 1;
+                const pct = Math.min(100, (tg.total / maxVal) * 100);
+                return (
+                  <div key={tg.name}>
+                    <div className="flex items-center justify-between text-sm mb-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded-lg bg-indigo-500/10 text-indigo-500 text-xs font-medium">
+                          #{tg.name}
+                        </span>
+                        <span className="text-xs text-muted">
+                          ({tg.count} {t("txCount")})
+                        </span>
+                      </div>
+                      <span className="font-semibold tabular-nums ml-2">
+                        {formatMoney(tg.total, baseCurrency)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted-bg overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-indigo-500/80 transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
-                  <span className="font-semibold tabular-nums ml-2">
-                    {formatMoney(tg.total, baseCurrency)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

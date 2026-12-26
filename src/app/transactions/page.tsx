@@ -19,12 +19,21 @@ export default function TransactionsPage() {
   const [accountFilter, setAccountFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [monthFilter, setMonthFilter] = useState("");
+  const [thisMonthIso, setThisMonthIso] = useState("");
+  const [lastMonthIso, setLastMonthIso] = useState("");
   const [todayIso, setTodayIso] = useState("");
   const [yesterdayIso, setYesterdayIso] = useState("");
 
   useEffect(() => {
     const now = new Date();
-    setMonthFilter(now.toISOString().slice(0, 7));
+    const currM = now.toISOString().slice(0, 7);
+    const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevM = `${prevDate.getFullYear()}-${String(
+      prevDate.getMonth() + 1
+    ).padStart(2, "0")}`;
+    setMonthFilter(currM);
+    setThisMonthIso(currM);
+    setLastMonthIso(prevM);
     setTodayIso(now.toISOString().slice(0, 10));
     setYesterdayIso(
       new Date(now.getTime() - 86400000).toISOString().slice(0, 10)
@@ -168,22 +177,46 @@ export default function TransactionsPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMonthFilter(thisMonthIso)}
+              className={`px-2.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                monthFilter === thisMonthIso && thisMonthIso
+                  ? "bg-emerald-600 text-white"
+                  : "bg-muted-bg text-muted hover:text-foreground"
+              }`}
+            >
+              {t("thisMonth")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonthFilter(lastMonthIso)}
+              className={`px-2.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                monthFilter === lastMonthIso && lastMonthIso
+                  ? "bg-emerald-600 text-white"
+                  : "bg-muted-bg text-muted hover:text-foreground"
+              }`}
+            >
+              {locale === "th" ? "เดือนที่แล้ว" : "Last Month"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMonthFilter("")}
+              className={`px-2.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+                monthFilter === ""
+                  ? "bg-emerald-600 text-white"
+                  : "bg-muted-bg text-muted hover:text-foreground"
+              }`}
+            >
+              {t("allTime")}
+            </button>
             <input
               type="month"
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
-              className="rounded-xl border border-card-border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              className="rounded-xl border border-card-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500"
             />
-            {monthFilter && (
-              <button
-                type="button"
-                onClick={() => setMonthFilter("")}
-                className="text-xs text-muted hover:text-foreground px-2 py-2 rounded-xl hover:bg-muted-bg transition cursor-pointer"
-              >
-                {t("allTime")}
-              </button>
-            )}
           </div>
         </div>
 

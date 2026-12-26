@@ -32,11 +32,39 @@ const CAT_COLORS = [
   "#eab308",
 ];
 
+const CAT_ICONS = [
+  "tag",
+  "utensils",
+  "coffee",
+  "car",
+  "home",
+  "shopping-bag",
+  "heart",
+  "briefcase",
+  "trending-up",
+  "plane",
+  "gamepad",
+  "graduation",
+  "gift",
+  "sparkles",
+];
+
+type SettingsTab = "profile" | "categories" | "security" | "data";
+
 export default function SettingsPage() {
-  const { user, profile, categories, transactions, accounts, refreshData, signOut } =
-    useMoniq();
+  const {
+    user,
+    profile,
+    categories,
+    transactions,
+    accounts,
+    refreshData,
+    signOut,
+  } = useMoniq();
   const { t } = useLanguage();
   const supabase = getSupabase();
+
+  const [tab, setTab] = useState<SettingsTab>("profile");
 
   // Profile state
   const [fullName, setFullName] = useState("");
@@ -58,6 +86,7 @@ export default function SettingsPage() {
   const [catName, setCatName] = useState("");
   const [catType, setCatType] = useState<CategoryType>("expense");
   const [catColor, setCatColor] = useState(CAT_COLORS[0]);
+  const [catIcon, setCatIcon] = useState("tag");
   const [savingCat, setSavingCat] = useState(false);
 
   useEffect(() => {
@@ -136,7 +165,7 @@ export default function SettingsPage() {
         user_id: user.id,
         name: catName.trim(),
         type: catType,
-        icon: "tag",
+        icon: catIcon,
         color: catColor,
       });
       if (!error) {
@@ -201,6 +230,13 @@ export default function SettingsPage() {
     URL.revokeObjectURL(url);
   };
 
+  const tabs: { key: SettingsTab; label: string; icon: typeof User }[] = [
+    { key: "profile", label: t("profileSection"), icon: User },
+    { key: "categories", label: t("categoriesSection"), icon: Tag },
+    { key: "security", label: t("securitySection"), icon: Lock },
+    { key: "data", label: t("dataSection"), icon: Download },
+  ];
+
   return (
     <AppShell>
       <div className="mb-6">
@@ -212,291 +248,321 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* 1. Profile & Preferences */}
-        <section className="rounded-2xl bg-card border border-card-border p-5 sm:p-6 animate-fade-up">
-          <div className="flex items-center gap-2.5 mb-5">
-            <div className="h-9 w-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
-              <User className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold">{t("profileSection")}</h2>
-              <p className="text-xs text-muted">{user?.email}</p>
-            </div>
-          </div>
+      {/* Clean Tab Bar */}
+      <div className="flex flex-wrap gap-2 mb-6 animate-fade-up">
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium transition cursor-pointer ${
+                active
+                  ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20"
+                  : "bg-card border border-card-border text-muted hover:text-foreground hover:bg-muted-bg"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-          {profileErr && (
-            <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">
-              {profileErr}
-            </div>
-          )}
-          {profileMsg && (
-            <div className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-              <Check className="h-3.5 w-3.5" />
-              {profileMsg}
-            </div>
-          )}
-
-          <form onSubmit={handleSaveProfile} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-muted mb-1">
-                {t("fullName")}
-              </label>
-              <input
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder={t("fullNamePlaceholder")}
-                className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-muted mb-1">
-                  {t("baseCurrencyLabel")}
-                </label>
-                <select
-                  value={baseCurrency}
-                  onChange={(e) => setBaseCurrency(e.target.value)}
-                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code} ({c.symbol}) — {c.name}
-                    </option>
-                  ))}
-                </select>
+      {/* Tab Content */}
+      <div className="max-w-2xl animate-fade-up" key={tab}>
+        {tab === "profile" && (
+          <section className="rounded-2xl bg-card border border-card-border p-5 sm:p-6">
+            <div className="flex items-center gap-3 mb-5 pb-4 border-b border-card-border">
+              <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center text-lg font-bold uppercase shadow-sm">
+                {(fullName || user?.email || "U")[0]}
               </div>
               <div>
+                <h2 className="text-base font-semibold">
+                  {fullName || t("accountFallback")}
+                </h2>
+                <p className="text-xs text-muted">{user?.email}</p>
+              </div>
+            </div>
+
+            {profileErr && (
+              <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">
+                {profileErr}
+              </div>
+            )}
+            {profileMsg && (
+              <div className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                <Check className="h-3.5 w-3.5" />
+                {profileMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              <div>
                 <label className="block text-xs font-medium text-muted mb-1">
-                  {t("budgetStartDayLabel")}
+                  {t("fullName")}
                 </label>
                 <input
-                  type="number"
-                  min="1"
-                  max="28"
-                  value={budgetStartDay}
-                  onChange={(e) => setBudgetStartDay(e.target.value)}
-                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder={t("fullNamePlaceholder")}
+                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
                 />
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 transition cursor-pointer"
-            >
-              {savingProfile ? t("saving") : t("saveChanges")}
-            </button>
-          </form>
-        </section>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">
+                    {t("baseCurrencyLabel")}
+                  </label>
+                  <select
+                    value={baseCurrency}
+                    onChange={(e) => setBaseCurrency(e.target.value)}
+                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} ({c.symbol}) — {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">
+                    {t("budgetStartDayLabel")}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="28"
+                    value={budgetStartDay}
+                    onChange={(e) => setBudgetStartDay(e.target.value)}
+                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
 
-        {/* 2. Change Password */}
-        <section
-          className="rounded-2xl bg-card border border-card-border p-5 sm:p-6 animate-fade-up"
-          style={{ animationDelay: "60ms" }}
-        >
-          <div className="flex items-center gap-2.5 mb-5">
-            <div className="h-9 w-9 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
-              <Lock className="h-4 w-4" />
-            </div>
-            <h2 className="text-sm font-semibold">{t("securitySection")}</h2>
-          </div>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 transition cursor-pointer"
+              >
+                {savingProfile ? t("saving") : t("saveChanges")}
+              </button>
+            </form>
+          </section>
+        )}
 
-          {pwdErr && (
-            <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">
-              {pwdErr}
-            </div>
-          )}
-          {pwdMsg && (
-            <div className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-              <Check className="h-3.5 w-3.5" />
-              {pwdMsg}
-            </div>
-          )}
+        {tab === "categories" && (
+          <section className="rounded-2xl bg-card border border-card-border p-5 sm:p-6">
+            <form onSubmit={handleAddCategory} className="space-y-3.5 mb-6">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  required
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  placeholder={t("categoryNamePlaceholder")}
+                  className="flex-1 rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+                />
+                <div className="flex gap-2">
+                  <select
+                    value={catType}
+                    onChange={(e) => setCatType(e.target.value as CategoryType)}
+                    className="rounded-xl border border-card-border bg-background px-3 py-2 text-xs font-medium outline-none"
+                  >
+                    <option value="expense">{t("expense")}</option>
+                    <option value="income">{t("income")}</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={savingCat}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-4 py-2 transition cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t("add")}
+                  </button>
+                </div>
+              </div>
 
-          <form onSubmit={handleChangePassword} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-muted mb-1">
-                {t("newPassword")}
-              </label>
-              <div className="relative">
+              {/* Icon Picker */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CAT_ICONS.map((ic) => {
+                  const Icon = getIconComponent(ic);
+                  const selected = catIcon === ic;
+                  return (
+                    <button
+                      key={ic}
+                      type="button"
+                      onClick={() => setCatIcon(ic)}
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center border transition cursor-pointer ${
+                        selected
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-500"
+                          : "border-card-border bg-background text-muted hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Color Picker */}
+              <div className="flex items-center gap-2">
+                {CAT_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCatColor(c)}
+                    className={`h-6 w-6 rounded-full transition cursor-pointer ${
+                      catColor === c
+                        ? "ring-2 ring-offset-2 ring-emerald-500"
+                        : ""
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </form>
+
+            <div className="divide-y divide-card-border">
+              {categories.map((cat) => {
+                const Icon = getIconComponent(cat.icon);
+                return (
+                  <div
+                    key={cat.id}
+                    className="flex items-center justify-between py-2.5"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className="h-8 w-8 rounded-xl flex items-center justify-center text-white shrink-0"
+                        style={{ backgroundColor: cat.color || "#64748b" }}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="text-sm font-medium truncate">
+                        {cat.name}
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted-bg text-muted">
+                        {cat.type === "income" ? t("income") : t("expense")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCategory(cat.id)}
+                      className="p-1.5 rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                      title={t("delete")}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {tab === "security" && (
+          <section className="rounded-2xl bg-card border border-card-border p-5 sm:p-6">
+            {pwdErr && (
+              <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">
+                {pwdErr}
+              </div>
+            )}
+            {pwdMsg && (
+              <div className="mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                <Check className="h-3.5 w-3.5" />
+                {pwdMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">
+                  {t("newPassword")}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPwd ? "text" : "password"}
+                    minLength={6}
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl border border-card-border bg-background px-3.5 pr-10 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-foreground cursor-pointer"
+                  >
+                    {showPwd ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">
+                  {t("confirmPassword")}
+                </label>
                 <input
                   type={showPwd ? "text" : "password"}
                   minLength={6}
                   required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-xl border border-card-border bg-background px-3.5 pr-10 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-foreground cursor-pointer"
-                >
-                  {showPwd ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium text-muted mb-1">
-                {t("confirmPassword")}
-              </label>
-              <input
-                type={showPwd ? "text" : "password"}
-                minLength={6}
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingPwd}
-              className="rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 transition cursor-pointer"
-            >
-              {savingPwd ? t("saving") : t("updatePassword")}
-            </button>
-          </form>
-        </section>
-
-        {/* 3. Category Manager */}
-        <section
-          className="rounded-2xl bg-card border border-card-border p-5 sm:p-6 animate-fade-up"
-          style={{ animationDelay: "100ms" }}
-        >
-          <div className="flex items-center gap-2.5 mb-5">
-            <div className="h-9 w-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
-              <Tag className="h-4 w-4" />
-            </div>
-            <h2 className="text-sm font-semibold">{t("categoriesSection")}</h2>
-          </div>
-
-          <form onSubmit={handleAddCategory} className="space-y-3 mb-5">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                required
-                value={catName}
-                onChange={(e) => setCatName(e.target.value)}
-                placeholder={t("categoryNamePlaceholder")}
-                className="flex-1 rounded-xl border border-card-border bg-background px-3.5 py-2 text-sm outline-none focus:border-emerald-500"
-              />
-              <select
-                value={catType}
-                onChange={(e) => setCatType(e.target.value as CategoryType)}
-                className="rounded-xl border border-card-border bg-background px-3 py-2 text-xs font-medium outline-none"
-              >
-                <option value="expense">{t("expense")}</option>
-                <option value="income">{t("income")}</option>
-              </select>
               <button
                 type="submit"
-                disabled={savingCat}
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3 py-2 transition cursor-pointer"
+                disabled={savingPwd}
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 transition cursor-pointer"
               >
-                <Plus className="h-4 w-4" />
-                {t("add")}
+                {savingPwd ? t("saving") : t("updatePassword")}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {tab === "data" && (
+          <section className="rounded-2xl bg-card border border-card-border p-5 sm:p-6 space-y-6">
+            <div>
+              <h2 className="text-sm font-semibold mb-2">{t("dataSection")}</h2>
+              <p className="text-xs text-muted mb-4 leading-relaxed">
+                {t("exportCsvDesc")}
+              </p>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 transition cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+                {t("exportCsvBtn")} ({transactions.length})
               </button>
             </div>
-            <div className="flex items-center gap-2">
-              {CAT_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCatColor(c)}
-                  className={`h-5 w-5 rounded-full transition cursor-pointer ${
-                    catColor === c ? "ring-2 ring-offset-2 ring-emerald-500" : ""
-                  }`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
+
+            <div className="pt-5 border-t border-card-border">
+              <button
+                type="button"
+                onClick={signOut}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-sm font-medium py-2.5 transition cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" />
+                {t("signOut")}
+              </button>
             </div>
-          </form>
-
-          <div className="max-h-60 overflow-y-auto divide-y divide-card-border">
-            {categories.map((cat) => {
-              const Icon = getIconComponent(cat.icon);
-              return (
-                <div
-                  key={cat.id}
-                  className="flex items-center justify-between py-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="h-7 w-7 rounded-lg flex items-center justify-center text-white shrink-0"
-                      style={{ backgroundColor: cat.color || "#64748b" }}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="text-sm font-medium truncate">
-                      {cat.name}
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted-bg text-muted">
-                      {cat.type === "income" ? t("income") : t("expense")}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCategory(cat.id)}
-                    className="p-1.5 rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
-                    title={t("delete")}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 4. Data Export & Sign Out */}
-        <section
-          className="rounded-2xl bg-card border border-card-border p-5 sm:p-6 flex flex-col justify-between animate-fade-up"
-          style={{ animationDelay: "140ms" }}
-        >
-          <div>
-            <div className="flex items-center gap-2.5 mb-3">
-              <div className="h-9 w-9 rounded-xl bg-teal-500/10 text-teal-500 flex items-center justify-center">
-                <Download className="h-4 w-4" />
-              </div>
-              <h2 className="text-sm font-semibold">{t("dataSection")}</h2>
-            </div>
-            <p className="text-xs text-muted mb-5 leading-relaxed">
-              {t("exportCsvDesc")}
-            </p>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-2 rounded-xl border border-card-border bg-background hover:bg-muted-bg text-sm font-medium px-4 py-2.5 transition cursor-pointer"
-            >
-              <Download className="h-4 w-4 text-emerald-500" />
-              {t("exportCsvBtn")} ({transactions.length})
-            </button>
-          </div>
-
-          <div className="pt-6 mt-6 border-t border-card-border">
-            <button
-              type="button"
-              onClick={signOut}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-sm font-medium py-2.5 transition cursor-pointer"
-            >
-              <LogOut className="h-4 w-4" />
-              {t("signOut")}
-            </button>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
     </AppShell>
   );

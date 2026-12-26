@@ -33,6 +33,7 @@ export default function DashboardPage() {
     accounts,
     categories,
     transactions,
+    budgets,
     dueAlerts,
     netWorth,
     baseCurrency,
@@ -125,6 +126,32 @@ export default function DashboardPage() {
 
   const recentTransactions = transactions.slice(0, 6);
 
+  const budgetHealth = useMemo(() => {
+    if (!currentMonthKey || budgets.length === 0) return [];
+    const spentMap = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.type !== "expense" || !tx.category_id) continue;
+      if (!tx.date.startsWith(currentMonthKey)) continue;
+      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      spentMap.set(tx.category_id, (spentMap.get(tx.category_id) || 0) + baseAmt);
+    }
+    return budgets
+      .map((b) => {
+        const spent = spentMap.get(b.category_id) || 0;
+        const limit = Number(b.amount) || 1;
+        const pct = (spent / limit) * 100;
+        return {
+          id: b.id,
+          category: categoryMap.get(b.category_id),
+          spent,
+          limit,
+          pct,
+        };
+      })
+      .sort((a, b) => b.pct - a.pct)
+      .slice(0, 3);
+  }, [budgets, transactions, currentMonthKey, categoryMap]);
+
   return (
     <AppShell>
       {/* Header */}
@@ -144,14 +171,23 @@ export default function DashboardPage() {
               : t("overview")}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openQuickAdd(null)}
-          className="hidden sm:inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 transition shadow-sm cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          {t("quickAdd")}
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/accounts"
+            className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-card-border bg-card hover:bg-muted-bg text-xs font-medium px-3 py-2.5 transition"
+          >
+            <Wallet className="h-3.5 w-3.5 text-emerald-500" />
+            {t("addAccount")}
+          </Link>
+          <button
+            type="button"
+            onClick={() => openQuickAdd(null)}
+            className="hidden sm:inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white text-sm font-medium px-4 py-2.5 transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            {t("quickAdd")}
+          </button>
+        </div>
       </div>
 
       {/* Due / Overdue Bills Alert Banner */}
@@ -377,6 +413,59 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Budget Health Strip (when user has budgets) */}
+      {budgetHealth.length > 0 && (
+        <div
+          className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 mb-6 animate-fade-up"
+          style={{ animationDelay: "110ms" }}
+        >
+          <div className="flex items-center justify-between mb-3.5">
+            <h2 className="text-sm font-semibold">{t("navBudgets")}</h2>
+            <Link
+              href="/budgets"
+              className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5"
+            >
+              {t("manage")} <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            {budgetHealth.map((b) => {
+              const barColor =
+                b.pct >= 100
+                  ? "bg-rose-500"
+                  : b.pct >= 75
+                  ? "bg-amber-500"
+                  : "bg-emerald-500";
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-xl border border-card-border bg-background/60 p-3"
+                >
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="font-semibold truncate">
+                      {b.category?.name || t("uncategorized")}
+                    </span>
+                    <span className="text-muted tabular-nums font-medium">
+                      {Math.round(b.pct)}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-muted-bg overflow-hidden mb-1.5">
+                    <div
+                      className={`h-full rounded-full ${barColor}`}
+                      style={{ width: `${Math.min(100, b.pct)}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted tabular-nums">
+                    {formatMoney(b.spent, baseCurrency)} /{" "}
+                    {formatMoney(b.limit, baseCurrency)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Bottom Grid: Accounts Strip + Recent Transactions */}
       <div

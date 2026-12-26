@@ -14,7 +14,12 @@ import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
-import { CURRENCIES, formatMoney, getApproxRate } from "@/lib/currency";
+import {
+  CURRENCIES,
+  formatMoney,
+  getApproxRate,
+  getCurrencyInfo,
+} from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
 import type { Budget, BudgetPeriod } from "@/lib/types";
 
@@ -436,30 +441,47 @@ export default function BudgetsPage() {
             )}
 
             <form onSubmit={handleSave} className="space-y-4">
+              {/* Visual Category Icon Grid */}
               <div>
-                <label className="block text-xs font-medium text-muted mb-1">
+                <label className="block text-xs font-medium text-muted mb-2">
                   {t("category")}
                 </label>
-                <select
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                >
-                  <option value="">{t("selectCategory")}</option>
-                  {expenseCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-36 overflow-y-auto pr-0.5">
+                  {expenseCategories.map((cat) => {
+                    const Icon = getIconComponent(cat.icon);
+                    const selected = categoryId === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryId(cat.id)}
+                        className={`flex flex-col items-center gap-1 rounded-xl border p-2 text-center transition cursor-pointer ${
+                          selected
+                            ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500"
+                            : "border-card-border hover:bg-muted-bg"
+                        }`}
+                      >
+                        <div
+                          className="h-7 w-7 rounded-lg flex items-center justify-center text-white"
+                          style={{ backgroundColor: cat.color || "#64748b" }}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                        </div>
+                        <span className="text-[11px] font-medium line-clamp-1">
+                          {cat.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("budgetAmount")}
-                  </label>
+              {/* Big Budget Amount Input + Quick Amount Chips */}
+              <div className="space-y-2">
+                <div className="rounded-xl bg-muted-bg/60 border border-card-border px-3.5 py-2.5 flex items-center gap-2">
+                  <span className="text-xl font-bold text-muted">
+                    {getCurrencyInfo(currency).symbol}
+                  </span>
                   <input
                     type="number"
                     step="any"
@@ -468,40 +490,63 @@ export default function BudgetsPage() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="5000"
-                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                    aria-label={t("budgetAmount")}
+                    className="w-full bg-transparent text-2xl font-bold tabular-nums outline-none placeholder:text-muted/40"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("currency")}
-                  </label>
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value)}
-                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                    aria-label={t("currency")}
+                    className="text-xs font-semibold text-foreground px-2 py-1 rounded-lg bg-card border border-card-border outline-none"
                   >
                     {CURRENCIES.map((c) => (
                       <option key={c.code} value={c.code}>
-                        {c.code} ({c.symbol})
+                        {c.code}
                       </option>
                     ))}
                   </select>
                 </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[1000, 3000, 5000, 10000, 20000].map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setAmount(String(val))}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                        Number(amount) === val
+                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : "border-card-border bg-muted-bg/40 text-muted hover:text-foreground"
+                      }`}
+                    >
+                      {val.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-muted mb-1">
-                  {t("budgetPeriod")}
-                </label>
-                <select
-                  value={period}
-                  onChange={(e) => setPeriod(e.target.value as BudgetPeriod)}
-                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
-                >
-                  <option value="monthly">{t("periodMonthly")}</option>
-                  <option value="weekly">{t("periodWeekly")}</option>
-                  <option value="yearly">{t("periodYearly")}</option>
-                </select>
+              {/* Period Pill Switcher */}
+              <div className="grid grid-cols-3 gap-1 p-1 bg-muted-bg rounded-xl">
+                {(
+                  [
+                    { key: "weekly", label: t("periodWeekly") },
+                    { key: "monthly", label: t("periodMonthly") },
+                    { key: "yearly", label: t("periodYearly") },
+                  ] as const
+                ).map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => setPeriod(p.key)}
+                    className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${
+                      period === p.key
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
               </div>
 
               <label className="flex items-center gap-3 rounded-xl border border-card-border bg-muted-bg/40 p-3 cursor-pointer">
