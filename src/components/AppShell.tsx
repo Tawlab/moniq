@@ -110,32 +110,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Brand + Collapse Button */}
         <div
           className={`flex items-center h-16 border-b border-card-border ${
-            collapsed ? "justify-center px-2" : "gap-2.5 px-4"
+            collapsed ? "justify-center px-2" : "justify-between px-4"
           }`}
         >
           <Link
             href="/"
-            className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-sm shrink-0"
+            className="flex items-center gap-2.5 min-w-0"
             title="Moniq"
           >
-            <Sparkles className="h-4 w-4" />
+            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-sm shrink-0">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            {!collapsed && (
+              <span className="text-lg font-bold tracking-tight truncate">
+                Moniq
+              </span>
+            )}
           </Link>
           {!collapsed && (
-            <>
-              <span className="text-lg font-bold tracking-tight">Moniq</span>
-              <div className="ml-auto flex items-center gap-1">
-                <NotificationBell align="left" />
-                <ThemeToggle />
-                <LanguageToggle compact />
-              </div>
-            </>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={t("collapseSidebar")}
+              aria-label={t("collapseSidebar")}
+              className="h-8 w-8 shrink-0 rounded-xl border border-card-border bg-background hover:bg-muted-bg text-muted hover:text-foreground flex items-center justify-center transition cursor-pointer"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
           )}
         </div>
 
-        {/* Collapse/Expand Control Row */}
+        {/* Quick Add + Expand Button (when collapsed) */}
         <div
           className={`px-3 pt-3 flex items-center ${
-            collapsed ? "flex-col gap-2" : "gap-2"
+            collapsed ? "flex-col gap-2" : ""
           }`}
         >
           <button
@@ -143,7 +151,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => openQuickAdd(null)}
             title={t("addTransaction")}
             className={`flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white font-medium text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer ${
-              collapsed ? "h-10 w-10 p-0" : "flex-1 py-2.5 px-3.5"
+              collapsed ? "h-10 w-10 p-0" : "w-full py-2.5 px-3.5"
             }`}
           >
             <Plus className="h-4 w-4 shrink-0" />
@@ -157,28 +165,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
-            aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
-            className="h-10 w-10 shrink-0 rounded-xl border border-card-border bg-background hover:bg-muted-bg text-muted hover:text-foreground flex items-center justify-center transition cursor-pointer"
-          >
-            {collapsed ? (
+          {collapsed && (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={t("expandSidebar")}
+              aria-label={t("expandSidebar")}
+              className="h-10 w-10 shrink-0 rounded-xl border border-card-border bg-background hover:bg-muted-bg text-muted hover:text-foreground flex items-center justify-center transition cursor-pointer"
+            >
               <PanelLeftOpen className="h-4 w-4" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" />
-            )}
-          </button>
+            </button>
+          )}
         </div>
 
-        {/* Collapsed Mini Utility Icons */}
-        {collapsed && (
-          <div className="flex flex-col items-center gap-2 pt-3 pb-1 border-b border-card-border mx-3">
+        {/* Utility Row (Bell, Theme, Language) — always fits cleanly inside sidebar */}
+        <div
+          className={`px-3 pt-3 pb-2 border-b border-card-border flex items-center ${
+            collapsed ? "flex-col gap-2" : "justify-between gap-2"
+          }`}
+        >
+          <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "gap-1.5"}`}>
             <NotificationBell align="left" />
             <ThemeToggle />
           </div>
-        )}
+          {!collapsed && <LanguageToggle compact />}
+        </div>
 
         {/* Navigation Links */}
         <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
