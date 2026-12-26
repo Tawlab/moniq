@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   ArrowLeft,
   ArrowRight,
@@ -187,13 +188,18 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4 py-12 relative">
-      {/* Top-right Language Switcher */}
-      <div className="absolute top-4 right-4">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4 py-12 relative overflow-hidden">
+      {/* Subtle Ambient Background Glow */}
+      <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 h-80 w-80 rounded-full bg-emerald-500/15 blur-3xl animate-float-slow" />
+      <div className="pointer-events-none absolute -bottom-32 right-10 h-72 w-72 rounded-full bg-teal-500/10 blur-3xl" />
+
+      {/* Top-right Controls */}
+      <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+        <ThemeToggle />
         <LanguageToggle />
       </div>
 
-      <div className="w-full max-w-md">
+      <div className="w-full max-w-md relative z-10 animate-fade-up">
         {/* Brand */}
         <div className="flex flex-col items-center mb-8">
           <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-lg shadow-emerald-500/20 mb-3">

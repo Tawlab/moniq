@@ -16,6 +16,7 @@ import {
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { OnboardingModal } from "@/components/OnboardingModal";
 
@@ -66,7 +67,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Sparkles className="h-4 w-4" />
           </div>
           <span className="text-lg font-bold tracking-tight">Moniq</span>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1.5">
+            <ThemeToggle />
             <LanguageToggle compact />
           </div>
         </div>
@@ -75,7 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => openQuickAdd(null)}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 text-sm transition shadow-sm shadow-emerald-600/20 cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white font-medium py-2.5 px-4 text-sm transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             {t("addTransaction")}
@@ -153,7 +155,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <span className="font-bold tracking-tight">Moniq</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <ThemeToggle />
             <LanguageToggle compact />
             <button
               type="button"

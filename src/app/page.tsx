@@ -153,8 +153,9 @@ export default function DashboardPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <div className="col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-emerald-950 dark:to-slate-900 text-white p-4 sm:p-5 border border-slate-800 shadow-sm">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 animate-fade-up">
+        <div className="col-span-2 sm:col-span-1 relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 dark:from-emerald-950 dark:via-slate-900 dark:to-slate-950 text-white p-4 sm:p-5 border border-slate-800 shadow-md card-interactive">
+          <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-emerald-400/20 blur-2xl" />
           <div className="flex items-center justify-between text-slate-300 text-xs font-medium mb-2">
             <span>{t("netWorth")}</span>
             <Wallet className="h-4 w-4 text-emerald-400" />
@@ -167,7 +168,7 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
           <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
             <span>{t("income")}</span>
             <span className="h-6 w-6 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
@@ -180,7 +181,7 @@ export default function DashboardPage() {
           <p className="text-[11px] text-muted mt-1">{t("thisMonth")}</p>
         </div>
 
-        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
           <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
             <span>{t("expense")}</span>
             <span className="h-6 w-6 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center">
@@ -193,7 +194,7 @@ export default function DashboardPage() {
           <p className="text-[11px] text-muted mt-1">{t("thisMonth")}</p>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+        <div className="col-span-2 sm:col-span-1 rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
           <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
             <span>{t("netCashFlow")}</span>
             <span className="h-6 w-6 rounded-lg bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
@@ -215,7 +216,10 @@ export default function DashboardPage() {
       </div>
 
       {/* Main Bento Grid: Chart + Top Spending */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-6">
+      <div
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-6 animate-fade-up"
+        style={{ animationDelay: "70ms" }}
+      >
         <div className="lg:col-span-2 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -347,8 +351,11 @@ export default function DashboardPage() {
       </div>
 
       {/* Bottom Grid: Accounts Strip + Recent Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+      <div
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 animate-fade-up"
+        style={{ animationDelay: "140ms" }}
+      >
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold">{t("navAccounts")}</h2>
             <Link

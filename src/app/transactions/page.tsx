@@ -257,11 +257,11 @@ export default function TransactionsPage() {
 
       {/* Grouped Transaction List */}
       {groupedByDate.length === 0 ? (
-        <div className="rounded-2xl bg-card border border-card-border p-12 text-center text-muted">
+        <div className="rounded-2xl bg-card border border-card-border p-12 text-center text-muted animate-fade-up">
           <p className="text-sm">{t("noMatchingTx")}</p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 animate-fade-up">
           {groupedByDate.map((group) => (
             <div
               key={group.date}

@@ -196,7 +196,7 @@ export default function AccountsPage() {
       </div>
 
       {/* Net Worth Summary Banner */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 animate-fade-up">
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <p className="text-xs font-medium text-muted mb-1">
             {t("totalNetWorth")}
@@ -258,7 +258,7 @@ export default function AccountsPage() {
                     <div
                       key={acc.id}
                       onClick={() => openEdit(acc)}
-                      className="group rounded-2xl bg-card border border-card-border hover:border-emerald-500/40 p-4 sm:p-5 transition cursor-pointer"
+                      className="group rounded-2xl bg-card border border-card-border hover:border-emerald-500/40 p-4 sm:p-5 card-interactive cursor-pointer"
                     >
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-center gap-3">
@@ -335,11 +335,11 @@ export default function AccountsPage() {
       {/* Add / Edit Account Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4 animate-backdrop-in"
           onClick={() => setModalOpen(false)}
         >
           <div
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-card border border-card-border p-6 shadow-2xl"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-card border border-card-border p-6 shadow-2xl animate-modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-5">
