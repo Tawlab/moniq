@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
 import { CURRENCIES } from "@/lib/currency";
 import type { AccountType } from "@/lib/types";
@@ -21,19 +21,49 @@ export function OnboardingModal() {
   const [accountType, setAccountType] = useState<AccountType>("bank");
   const [initialBalance, setInitialBalance] = useState("0");
   const [saving, setSaving] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const done = localStorage.getItem(`moniq_onboarded_${user.id}`);
+      setDismissed(done === "1");
+    } catch {
+      setDismissed(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (profile?.base_currency) {
+      setBaseCurrency(profile.base_currency);
+    }
+  }, [profile?.base_currency]);
+
+  const markDone = () => {
+    setDismissed(true);
+    if (user) {
+      try {
+        localStorage.setItem(`moniq_onboarded_${user.id}`, "1");
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   if (loading || !user || accounts.length > 0 || dismissed) return null;
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setError(null);
     try {
-      await supabase
+      const { error: profErr } = await supabase
         .from("profiles")
         .upsert({ id: user.id, base_currency: baseCurrency });
+      if (profErr) throw profErr;
 
-      await supabase.from("accounts").insert({
+      const { error: accErr } = await supabase.from("accounts").insert({
         user_id: user.id,
         name: accountName.trim() || "Main Account",
         type: accountType,
@@ -41,8 +71,14 @@ export function OnboardingModal() {
         initial_balance: Number(initialBalance) || 0,
         color: "#10b981",
       });
+      if (accErr) throw accErr;
 
+      markDone();
       await refreshData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to save account setup."
+      );
     } finally {
       setSaving(false);
     }
@@ -71,12 +107,18 @@ export function OnboardingModal() {
           </div>
           <button
             type="button"
-            onClick={() => setDismissed(true)}
+            onClick={markDone}
             className="text-xs text-muted hover:text-foreground cursor-pointer"
           >
             {t("skip")}
           </button>
         </div>
+
+        {error && (
+          <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">
+            {error}
+          </div>
+        )}
 
         {step === 1 ? (
           <div className="space-y-4">
