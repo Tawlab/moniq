@@ -29,6 +29,15 @@ export default function LoginPage() {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get("auth_error");
+    if (authError) {
+      setError(authError);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
@@ -40,10 +49,12 @@ export default function LoginPage() {
     setError(null);
     setMessage(null);
 
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
       if (mode === "signup") {
         const { data, error: signUpErr } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: normalizedEmail,
           password,
           options: {
             data: { full_name: fullName.trim() },
@@ -52,21 +63,46 @@ export default function LoginPage() {
         });
         if (signUpErr) throw signUpErr;
 
-        // If Supabase email confirmation is enabled, session is null -> ask for OTP
+        // Detect already-registered email (Supabase returns empty identities)
+        if (
+          data.user &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          setMode("signin");
+          setError("This email is already registered. Please sign in instead.");
+          return;
+        }
+
+        // Email confirmation enabled -> session is null -> proceed to OTP step
         if (!data.session) {
+          setEmail(normalizedEmail);
           setOtp("");
           setResendCooldown(60);
           setMode("verify");
-          setMessage(`We sent a verification code to ${email.trim()}.`);
+          setMessage(
+            `We sent a confirmation button & OTP code to ${normalizedEmail}.`
+          );
         } else {
           router.replace("/");
         }
       } else {
         const { error: signInErr } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
+          email: normalizedEmail,
           password,
         });
-        if (signInErr) throw signInErr;
+        if (signInErr) {
+          if (signInErr.message.toLowerCase().includes("email not confirmed")) {
+            setEmail(normalizedEmail);
+            setOtp("");
+            setMode("verify");
+            setError(
+              "Your email is not verified yet. Enter your OTP code or click Resend below."
+            );
+            return;
+          }
+          throw signInErr;
+        }
         router.replace("/");
       }
     } catch (err) {
@@ -88,14 +124,36 @@ export default function LoginPage() {
     setError(null);
     setMessage(null);
 
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
-      const { error: verifyErr } = await supabase.auth.verifyOtp({
-        email: email.trim(),
+      let { data, error: verifyErr } = await supabase.auth.verifyOtp({
+        email: normalizedEmail,
         token,
         type: "signup",
       });
+
+      // Fallback to type "email" if signup token was issued via email OTP flow
+      if (verifyErr) {
+        const fallback = await supabase.auth.verifyOtp({
+          email: normalizedEmail,
+          token,
+          type: "email",
+        });
+        if (!fallback.error) {
+          data = fallback.data;
+          verifyErr = null;
+        }
+      }
+
       if (verifyErr) throw verifyErr;
-      router.replace("/");
+
+      if (data.session) {
+        router.replace("/");
+      } else {
+        setMode("signin");
+        setMessage("Email verified! You can now sign in.");
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Invalid or expired code"
@@ -111,14 +169,19 @@ export default function LoginPage() {
     setError(null);
     setMessage(null);
 
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
       const { error: resendErr } = await supabase.auth.resend({
         type: "signup",
-        email: email.trim(),
+        email: normalizedEmail,
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+        },
       });
       if (resendErr) throw resendErr;
       setResendCooldown(60);
-      setMessage(`A new verification code was sent to ${email.trim()}.`);
+      setMessage(`A new verification code was sent to ${normalizedEmail}.`);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to resend code"

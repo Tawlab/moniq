@@ -117,14 +117,57 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let handlingCallback = false;
 
     const initAuth = async () => {
-      // Handle automatic confirmation redirect (?code=...) from email button
       const params = new URLSearchParams(window.location.search);
       const code = params.get("code");
-      if (code) {
-        await supabase.auth.exchangeCodeForSession(code);
+      const tokenHash = params.get("token_hash");
+      const tokenType = params.get("type");
+      const urlError =
+        params.get("error_description") || params.get("error");
+
+      if (urlError) {
         window.history.replaceState({}, "", window.location.pathname);
+        if (active) {
+          setUser(null);
+          setAuthReady(true);
+          router.replace(`/login?auth_error=${encodeURIComponent(urlError)}`);
+        }
+        return;
+      }
+
+      if (code || (tokenHash && tokenType)) {
+        handlingCallback = true;
+        let exchangeError: string | null = null;
+
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) exchangeError = error.message;
+        } else if (tokenHash && tokenType) {
+          const { error } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: tokenType as "signup" | "email" | "recovery" | "magiclink",
+          });
+          if (error) exchangeError = error.message;
+        }
+
+        window.history.replaceState({}, "", window.location.pathname);
+        handlingCallback = false;
+
+        if (exchangeError) {
+          const { data: fallback } = await supabase.auth.getUser();
+          if (!fallback.user && active) {
+            setUser(null);
+            setAuthReady(true);
+            router.replace(
+              `/login?auth_error=${encodeURIComponent(
+                "Confirmation link expired or opened on another device. Please sign in or enter the OTP code."
+              )}`
+            );
+            return;
+          }
+        }
       }
 
       const { data } = await supabase.auth.getUser();
@@ -139,7 +182,8 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     initAuth();
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
+        if (handlingCallback && event === "INITIAL_SESSION") return;
         const nextUser = session?.user ?? null;
         setUser(nextUser);
         setAuthReady(true);
@@ -158,7 +202,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [supabase, fetchAll]);
+  }, [supabase, fetchAll, router]);
 
   useEffect(() => {
     if (!authReady) return;
