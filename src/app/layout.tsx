@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { MoniqProvider } from "@/context/MoniqContext";
+import { LanguageProvider } from "@/context/LanguageContext";
 
 export const metadata: Metadata = {
   title: "Moniq — Smart Personal Finance & Cash Flow",
@@ -20,9 +21,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="th" className="h-full antialiased">
       <body className="min-h-full bg-background text-foreground">
-        <MoniqProvider>{children}</MoniqProvider>
+        <LanguageProvider>
+          <MoniqProvider>{children}</MoniqProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
+import { useLanguage } from "@/context/LanguageContext";
+import { LanguageToggle } from "@/components/LanguageToggle";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,6 +19,7 @@ import {
 export default function LoginPage() {
   const router = useRouter();
   const supabase = getSupabase();
+  const { t } = useLanguage();
 
   const [mode, setMode] = useState<"signin" | "signup" | "verify">("signin");
   const [fullName, setFullName] = useState("");
@@ -63,26 +66,22 @@ export default function LoginPage() {
         });
         if (signUpErr) throw signUpErr;
 
-        // Detect already-registered email (Supabase returns empty identities)
         if (
           data.user &&
           Array.isArray(data.user.identities) &&
           data.user.identities.length === 0
         ) {
           setMode("signin");
-          setError("This email is already registered. Please sign in instead.");
+          setError(t("errAlreadyRegistered"));
           return;
         }
 
-        // Email confirmation enabled -> session is null -> proceed to OTP step
         if (!data.session) {
           setEmail(normalizedEmail);
           setOtp("");
           setResendCooldown(60);
           setMode("verify");
-          setMessage(
-            `We sent a confirmation button & OTP code to ${normalizedEmail}.`
-          );
+          setMessage(`${t("msgOtpSent")} ${normalizedEmail}`);
         } else {
           router.replace("/");
         }
@@ -96,9 +95,7 @@ export default function LoginPage() {
             setEmail(normalizedEmail);
             setOtp("");
             setMode("verify");
-            setError(
-              "Your email is not verified yet. Enter your OTP code or click Resend below."
-            );
+            setError(t("errNotConfirmed"));
             return;
           }
           throw signInErr;
@@ -116,7 +113,7 @@ export default function LoginPage() {
     e.preventDefault();
     const token = otp.replace(/\s+/g, "");
     if (token.length < 6) {
-      setError("Please enter the verification code from your email.");
+      setError(t("errEnterOtp"));
       return;
     }
 
@@ -133,7 +130,6 @@ export default function LoginPage() {
         type: "signup",
       });
 
-      // Fallback to type "email" if signup token was issued via email OTP flow
       if (verifyErr) {
         const fallback = await supabase.auth.verifyOtp({
           email: normalizedEmail,
@@ -152,12 +148,10 @@ export default function LoginPage() {
         router.replace("/");
       } else {
         setMode("signin");
-        setMessage("Email verified! You can now sign in.");
+        setMessage(t("msgVerifiedSignIn"));
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Invalid or expired code"
-      );
+      setError(err instanceof Error ? err.message : t("errInvalidOtp"));
     } finally {
       setLoading(false);
     }
@@ -181,18 +175,21 @@ export default function LoginPage() {
       });
       if (resendErr) throw resendErr;
       setResendCooldown(60);
-      setMessage(`A new verification code was sent to ${normalizedEmail}.`);
+      setMessage(`${t("msgOtpResent")} ${normalizedEmail}`);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to resend code"
-      );
+      setError(err instanceof Error ? err.message : "Failed to resend code");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4 py-12">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4 py-12 relative">
+      {/* Top-right Language Switcher */}
+      <div className="absolute top-4 right-4">
+        <LanguageToggle />
+      </div>
+
       <div className="w-full max-w-md">
         {/* Brand */}
         <div className="flex flex-col items-center mb-8">
@@ -200,9 +197,7 @@ export default function LoginPage() {
             <Sparkles className="h-6 w-6" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight">Moniq</h1>
-          <p className="text-sm text-muted mt-1">
-            Smart multi-currency personal finance
-          </p>
+          <p className="text-sm text-muted mt-1">{t("appTagline")}</p>
         </div>
 
         {/* Auth Card */}
@@ -224,7 +219,7 @@ export default function LoginPage() {
                       : "text-muted hover:text-foreground"
                   }`}
                 >
-                  Sign In
+                  {t("signIn")}
                 </button>
                 <button
                   type="button"
@@ -239,7 +234,7 @@ export default function LoginPage() {
                       : "text-muted hover:text-foreground"
                   }`}
                 >
-                  Create Account
+                  {t("createAccount")}
                 </button>
               </div>
 
@@ -259,7 +254,7 @@ export default function LoginPage() {
                 {mode === "signup" && (
                   <div>
                     <label className="block text-xs font-medium text-muted mb-1.5">
-                      Full Name
+                      {t("fullName")}
                     </label>
                     <div className="relative">
                       <User className="h-4 w-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -268,7 +263,7 @@ export default function LoginPage() {
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Alex Morgan"
+                        placeholder={t("fullNamePlaceholder")}
                         className="w-full rounded-xl border border-card-border bg-background pl-10 pr-4 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition"
                       />
                     </div>
@@ -277,7 +272,7 @@ export default function LoginPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1.5">
-                    Email
+                    {t("email")}
                   </label>
                   <div className="relative">
                     <Mail className="h-4 w-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -294,7 +289,7 @@ export default function LoginPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1.5">
-                    Password
+                    {t("password")}
                   </label>
                   <div className="relative">
                     <Lock className="h-4 w-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -316,16 +311,15 @@ export default function LoginPage() {
                   className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 text-sm transition shadow-sm shadow-emerald-600/20 cursor-pointer"
                 >
                   {loading
-                    ? "Please wait..."
+                    ? t("pleaseWait")
                     : mode === "signin"
-                    ? "Sign In"
-                    : "Continue & Send OTP"}
+                    ? t("signIn")
+                    : t("continueSendOtp")}
                   {!loading && <ArrowRight className="h-4 w-4" />}
                 </button>
               </form>
             </>
           ) : (
-            /* OTP Verification Step */
             <div>
               <button
                 type="button"
@@ -337,7 +331,7 @@ export default function LoginPage() {
                 className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground mb-4 cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Change email
+                {t("changeEmail")}
               </button>
 
               <div className="flex items-center gap-3 mb-4">
@@ -345,9 +339,11 @@ export default function LoginPage() {
                   <KeyRound className="h-5 w-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold">Verify your email</h2>
+                  <h2 className="text-base font-semibold">
+                    {t("verifyYourEmail")}
+                  </h2>
                   <p className="text-xs text-muted">
-                    Enter the OTP code sent to{" "}
+                    {t("enterOtpSentTo")}{" "}
                     <span className="font-medium text-foreground">{email}</span>
                   </p>
                 </div>
@@ -368,7 +364,7 @@ export default function LoginPage() {
               <form onSubmit={handleVerifyOtp} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1.5">
-                    Verification Code (OTP)
+                    {t("verificationCode")}
                   </label>
                   <input
                     type="text"
@@ -391,7 +387,7 @@ export default function LoginPage() {
                   disabled={loading || otp.length < 6}
                   className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 text-sm transition shadow-sm shadow-emerald-600/20 cursor-pointer"
                 >
-                  {loading ? "Verifying..." : "Verify & Create Account"}
+                  {loading ? t("verifying") : t("verifyCreateAccount")}
                   {!loading && <ArrowRight className="h-4 w-4" />}
                 </button>
               </form>
@@ -405,17 +401,15 @@ export default function LoginPage() {
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   {resendCooldown > 0
-                    ? `Resend code in ${resendCooldown}s`
-                    : "Resend OTP code"}
+                    ? `${t("resendIn")} ${resendCooldown}${t("seconds")}`
+                    : t("resendCode")}
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        <p className="text-center text-xs text-muted mt-6">
-          Your financial data is isolated &amp; encrypted with Row Level Security.
-        </p>
+        <p className="text-center text-xs text-muted mt-6">{t("rlsFooter")}</p>
       </div>
     </div>
   );

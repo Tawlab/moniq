@@ -14,25 +14,33 @@ import {
   Wallet,
 } from "lucide-react";
 import { useMoniq } from "@/context/MoniqContext";
+import { useLanguage } from "@/context/LanguageContext";
+import { LanguageToggle } from "@/components/LanguageToggle";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { OnboardingModal } from "@/components/OnboardingModal";
-
-const NAV_ITEMS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard, ready: true },
-  {
-    href: "/transactions",
-    label: "Transactions",
-    icon: ArrowLeftRight,
-    ready: true,
-  },
-  { href: "/accounts", label: "Accounts", icon: Wallet, ready: true },
-  { href: "/budgets", label: "Budgets", icon: PieChart, ready: false },
-  { href: "/analytics", label: "Analytics", icon: BarChart3, ready: false },
-];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, profile, loading, signOut, openQuickAdd } = useMoniq();
+  const { t } = useLanguage();
+
+  const navItems = [
+    { href: "/", label: t("navDashboard"), icon: LayoutDashboard, ready: true },
+    {
+      href: "/transactions",
+      label: t("navTransactions"),
+      icon: ArrowLeftRight,
+      ready: true,
+    },
+    { href: "/accounts", label: t("navAccounts"), icon: Wallet, ready: true },
+    { href: "/budgets", label: t("navBudgets"), icon: PieChart, ready: false },
+    {
+      href: "/analytics",
+      label: t("navAnalytics"),
+      icon: BarChart3,
+      ready: false,
+    },
+  ];
 
   if (loading && !user) {
     return (
@@ -41,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="h-10 w-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center animate-pulse">
             <Sparkles className="h-5 w-5" />
           </div>
-          <p className="text-sm text-muted">Loading Moniq...</p>
+          <p className="text-sm text-muted">{t("loading")}</p>
         </div>
       </div>
     );
@@ -58,9 +66,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Sparkles className="h-4 w-4" />
           </div>
           <span className="text-lg font-bold tracking-tight">Moniq</span>
-          <span className="ml-auto text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-            MVP
-          </span>
+          <div className="ml-auto">
+            <LanguageToggle compact />
+          </div>
         </div>
 
         <div className="p-4">
@@ -70,7 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 text-sm transition shadow-sm shadow-emerald-600/20 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            Add Transaction
+            {t("addTransaction")}
             <kbd className="ml-auto hidden xl:inline-block text-[10px] bg-white/15 px-1.5 py-0.5 rounded">
               N
             </kbd>
@@ -78,7 +86,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
             if (!item.ready) {
@@ -90,7 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Icon className="h-4 w-4" />
                   <span>{item.label}</span>
                   <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-muted-bg text-muted">
-                    Soon
+                    {t("soon")}
                   </span>
                 </div>
               );
@@ -119,7 +127,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium truncate">
-                {profile?.full_name || "Account"}
+                {profile?.full_name || t("accountFallback")}
               </p>
               <p className="text-xs text-muted truncate">{user.email}</p>
             </div>
@@ -130,7 +138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Sign Out
+            {t("signOut")}
           </button>
         </div>
       </aside>
@@ -145,14 +153,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <span className="font-bold tracking-tight">Moniq</span>
           </div>
-          <button
-            type="button"
-            onClick={signOut}
-            title="Sign Out"
-            className="p-2 rounded-lg text-muted hover:text-rose-500 hover:bg-muted-bg transition cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <LanguageToggle compact />
+            <button
+              type="button"
+              onClick={signOut}
+              title={t("signOut")}
+              className="p-2 rounded-lg text-muted hover:text-rose-500 hover:bg-muted-bg transition cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10">
@@ -170,7 +181,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }`}
           >
             <LayoutDashboard className="h-5 w-5" />
-            <span>Home</span>
+            <span>{t("navHome")}</span>
           </Link>
 
           <Link
@@ -180,14 +191,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }`}
           >
             <ArrowLeftRight className="h-5 w-5" />
-            <span>History</span>
+            <span>{t("navHistory")}</span>
           </Link>
 
           <div className="flex items-center justify-center">
             <button
               type="button"
               onClick={() => openQuickAdd(null)}
-              aria-label="Add Transaction"
+              aria-label={t("addTransaction")}
               className="-mt-6 h-13 w-13 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 flex items-center justify-center active:scale-95 transition cursor-pointer"
             >
               <Plus className="h-6 w-6" />
@@ -201,12 +212,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }`}
           >
             <Wallet className="h-5 w-5" />
-            <span>Accounts</span>
+            <span>{t("navAccounts")}</span>
           </Link>
 
           <div className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted/40">
             <BarChart3 className="h-5 w-5" />
-            <span>Reports</span>
+            <span>{t("navReports")}</span>
           </div>
         </div>
       </nav>

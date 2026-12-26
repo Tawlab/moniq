@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, Plus, Search, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { formatMoney } from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
 import type { Transaction, TransactionType } from "@/lib/types";
@@ -11,6 +12,7 @@ import type { Transaction, TransactionType } from "@/lib/types";
 export default function TransactionsPage() {
   const { accounts, categories, transactions, baseCurrency, openQuickAdd } =
     useMoniq();
+  const { locale, t } = useLanguage();
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionType>("all");
@@ -24,7 +26,9 @@ export default function TransactionsPage() {
     const now = new Date();
     setMonthFilter(now.toISOString().slice(0, 7));
     setTodayIso(now.toISOString().slice(0, 10));
-    setYesterdayIso(new Date(now.getTime() - 86400000).toISOString().slice(0, 10));
+    setYesterdayIso(
+      new Date(now.getTime() - 86400000).toISOString().slice(0, 10)
+    );
   }, []);
 
   const accountMap = useMemo(
@@ -82,9 +86,11 @@ export default function TransactionsPage() {
     return { income, expense, net: income - expense };
   }, [filtered]);
 
-  // Group by date
   const groupedByDate = useMemo(() => {
-    const map = new Map<string, { date: string; items: Transaction[]; net: number }>();
+    const map = new Map<
+      string,
+      { date: string; items: Transaction[]; net: number }
+    >();
     for (const tx of filtered) {
       const existing = map.get(tx.date) || { date: tx.date, items: [], net: 0 };
       existing.items.push(tx);
@@ -97,15 +103,25 @@ export default function TransactionsPage() {
   }, [filtered]);
 
   const formatDateHeading = (iso: string) => {
-    if (todayIso && iso === todayIso) return "Today";
-    if (yesterdayIso && iso === yesterdayIso) return "Yesterday";
+    if (todayIso && iso === todayIso) return t("today");
+    if (yesterdayIso && iso === yesterdayIso) return t("yesterday");
     const [y, m, d] = iso.split("-").map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
+    return new Date(y, m - 1, d).toLocaleDateString(
+      locale === "th" ? "th-TH" : "en-US",
+      {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      }
+    );
   };
+
+  const typeTabs: { key: "all" | TransactionType; label: string }[] = [
+    { key: "all", label: t("all") },
+    { key: "expense", label: t("expense") },
+    { key: "income", label: t("income") },
+    { key: "transfer", label: t("transfer") },
+  ];
 
   return (
     <AppShell>
@@ -113,10 +129,10 @@ export default function TransactionsPage() {
       <div className="flex items-center justify-between mb-5">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-            Transactions
+            {t("navTransactions")}
           </h1>
           <p className="text-xs sm:text-sm text-muted">
-            {filtered.length} record{filtered.length === 1 ? "" : "s"}
+            {filtered.length} {t("records")}
           </p>
         </div>
         <button
@@ -125,7 +141,7 @@ export default function TransactionsPage() {
           className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-3.5 py-2.5 transition cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          Add
+          {t("add")}
         </button>
       </div>
 
@@ -138,7 +154,7 @@ export default function TransactionsPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search payee, note, category, or tag..."
+              placeholder={t("searchPlaceholder")}
               className="w-full rounded-xl border border-card-border bg-background pl-10 pr-8 py-2 text-sm outline-none focus:border-emerald-500"
             />
             {search && (
@@ -165,27 +181,26 @@ export default function TransactionsPage() {
                 onClick={() => setMonthFilter("")}
                 className="text-xs text-muted hover:text-foreground px-2 py-2 rounded-xl hover:bg-muted-bg transition cursor-pointer"
               >
-                All time
+                {t("allTime")}
               </button>
             )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Type Pills */}
           <div className="flex items-center gap-1 p-1 rounded-xl bg-muted-bg">
-            {(["all", "expense", "income", "transfer"] as const).map((t) => (
+            {typeTabs.map((tab) => (
               <button
-                key={t}
+                key={tab.key}
                 type="button"
-                onClick={() => setTypeFilter(t)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium capitalize transition cursor-pointer ${
-                  typeFilter === t
+                onClick={() => setTypeFilter(tab.key)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  typeFilter === tab.key
                     ? "bg-card text-foreground shadow-sm"
                     : "text-muted hover:text-foreground"
                 }`}
               >
-                {t}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -195,7 +210,7 @@ export default function TransactionsPage() {
             onChange={(e) => setAccountFilter(e.target.value)}
             className="rounded-xl border border-card-border bg-background px-3 py-1.5 text-xs outline-none"
           >
-            <option value="all">All Accounts</option>
+            <option value="all">{t("allAccounts")}</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -208,7 +223,7 @@ export default function TransactionsPage() {
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="rounded-xl border border-card-border bg-background px-3 py-1.5 text-xs outline-none"
           >
-            <option value="all">All Categories</option>
+            <option value="all">{t("allCategories")}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -221,19 +236,19 @@ export default function TransactionsPage() {
       {/* Filtered Totals Strip */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4 mb-6">
         <div className="rounded-xl bg-card border border-card-border px-3.5 py-3">
-          <p className="text-[11px] text-muted">Income</p>
+          <p className="text-[11px] text-muted">{t("income")}</p>
           <p className="text-sm sm:text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {formatMoney(summary.income, baseCurrency)}
           </p>
         </div>
         <div className="rounded-xl bg-card border border-card-border px-3.5 py-3">
-          <p className="text-[11px] text-muted">Expense</p>
+          <p className="text-[11px] text-muted">{t("expense")}</p>
           <p className="text-sm sm:text-base font-bold tabular-nums text-rose-500">
             {formatMoney(summary.expense, baseCurrency)}
           </p>
         </div>
         <div className="rounded-xl bg-card border border-card-border px-3.5 py-3">
-          <p className="text-[11px] text-muted">Net</p>
+          <p className="text-[11px] text-muted">{t("net")}</p>
           <p className="text-sm sm:text-base font-bold tabular-nums">
             {formatMoney(summary.net, baseCurrency, { showSign: true })}
           </p>
@@ -243,7 +258,7 @@ export default function TransactionsPage() {
       {/* Grouped Transaction List */}
       {groupedByDate.length === 0 ? (
         <div className="rounded-2xl bg-card border border-card-border p-12 text-center text-muted">
-          <p className="text-sm">No matching transactions found.</p>
+          <p className="text-sm">{t("noMatchingTx")}</p>
         </div>
       ) : (
         <div className="space-y-4">
@@ -304,13 +319,13 @@ export default function TransactionsPage() {
                         <div className="min-w-0">
                           <p className="text-sm font-medium truncate">
                             {tx.type === "transfer"
-                              ? `${acc?.name || "Account"} → ${
-                                  toAcc?.name || "Account"
+                              ? `${acc?.name || t("account")} → ${
+                                  toAcc?.name || t("account")
                                 }`
-                              : tx.payee || cat?.name || "Uncategorized"}
+                              : tx.payee || cat?.name || t("uncategorized")}
                           </p>
                           <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted mt-0.5">
-                            <span>{acc?.name || "Account"}</span>
+                            <span>{acc?.name || t("account")}</span>
                             {cat && tx.payee && <span>· {cat.name}</span>}
                             {tx.note && (
                               <span className="truncate max-w-[180px]">
@@ -346,15 +361,16 @@ export default function TransactionsPage() {
                             : ""}
                           {formatMoney(tx.amount, tx.currency)}
                         </p>
-                        {tx.currency !== baseCurrency && tx.type !== "transfer" && (
-                          <p className="text-[10px] text-muted tabular-nums">
-                            ≈{" "}
-                            {formatMoney(
-                              tx.amount * (tx.exchange_rate || 1),
-                              baseCurrency
-                            )}
-                          </p>
-                        )}
+                        {tx.currency !== baseCurrency &&
+                          tx.type !== "transfer" && (
+                            <p className="text-[10px] text-muted tabular-nums">
+                              ≈{" "}
+                              {formatMoney(
+                                tx.amount * (tx.exchange_rate || 1),
+                                baseCurrency
+                              )}
+                            </p>
+                          )}
                       </div>
                     </button>
                   );

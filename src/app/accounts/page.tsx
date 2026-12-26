@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { Archive, Pencil, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
 import { CURRENCIES, formatMoney } from "@/lib/currency";
-import { ACCOUNT_TYPE_LABELS, getAccountTypeIcon } from "@/lib/icons";
+import { getAccountTypeIcon } from "@/lib/icons";
 import type { AccountType, AccountWithBalance } from "@/lib/types";
 
 const ACCOUNT_COLORS = [
@@ -22,6 +23,7 @@ const ACCOUNT_COLORS = [
 
 export default function AccountsPage() {
   const { user, accounts, netWorth, baseCurrency, refreshData } = useMoniq();
+  const { t } = useLanguage();
   const supabase = getSupabase();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -34,19 +36,44 @@ export default function AccountsPage() {
   const [color, setColor] = useState(ACCOUNT_COLORS[0]);
   const [saving, setSaving] = useState(false);
 
+  const typeLabel = (accType: AccountType) => {
+    switch (accType) {
+      case "cash":
+        return t("typeCash");
+      case "bank":
+        return t("typeBank");
+      case "credit":
+        return t("typeCredit");
+      case "investment":
+        return t("typeInvestment");
+      case "asset":
+        return t("typeAsset");
+      case "liability":
+        return t("typeLiability");
+    }
+  };
+
   const grouped = useMemo(() => {
-    const groups: { title: string; types: AccountType[]; items: AccountWithBalance[] }[] = [
-      { title: "Cash & Bank", types: ["cash", "bank"], items: [] },
-      { title: "Credit Cards", types: ["credit"], items: [] },
-      { title: "Investments & Assets", types: ["investment", "asset"], items: [] },
-      { title: "Liabilities", types: ["liability"], items: [] },
+    const groups: {
+      title: string;
+      types: AccountType[];
+      items: AccountWithBalance[];
+    }[] = [
+      { title: t("groupCashBank"), types: ["cash", "bank"], items: [] },
+      { title: t("groupCredit"), types: ["credit"], items: [] },
+      {
+        title: t("groupInvestAsset"),
+        types: ["investment", "asset"],
+        items: [],
+      },
+      { title: t("groupLiability"), types: ["liability"], items: [] },
     ];
     for (const acc of accounts) {
       const target = groups.find((g) => g.types.includes(acc.type));
       if (target) target.items.push(acc);
     }
     return groups.filter((g) => g.items.length > 0);
-  }, [accounts]);
+  }, [accounts, t]);
 
   const totals = useMemo(() => {
     let assets = 0;
@@ -127,10 +154,10 @@ export default function AccountsPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-            Accounts
+            {t("navAccounts")}
           </h1>
           <p className="text-xs sm:text-sm text-muted">
-            Multi-currency wallets, cards &amp; assets
+            {t("accountsSubtitle")}
           </p>
         </div>
         <button
@@ -139,27 +166,31 @@ export default function AccountsPage() {
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-3.5 py-2.5 transition shadow-sm cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          <span>Add Account</span>
+          <span>{t("addAccount")}</span>
         </button>
       </div>
 
       {/* Net Worth Summary Banner */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
-          <p className="text-xs font-medium text-muted mb-1">Total Net Worth</p>
+          <p className="text-xs font-medium text-muted mb-1">
+            {t("totalNetWorth")}
+          </p>
           <p className="text-2xl font-bold tabular-nums">
             {formatMoney(netWorth, baseCurrency)}
           </p>
         </div>
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
-          <p className="text-xs font-medium text-muted mb-1">Total Assets</p>
+          <p className="text-xs font-medium text-muted mb-1">
+            {t("totalAssets")}
+          </p>
           <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {formatMoney(totals.assets, baseCurrency)}
           </p>
         </div>
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <p className="text-xs font-medium text-muted mb-1">
-            Total Liabilities
+            {t("totalLiabilities")}
           </p>
           <p className="text-2xl font-bold tabular-nums text-rose-500">
             {formatMoney(totals.liabilities, baseCurrency)}
@@ -170,15 +201,13 @@ export default function AccountsPage() {
       {/* Grouped Accounts */}
       {grouped.length === 0 ? (
         <div className="rounded-2xl bg-card border border-card-border p-12 text-center">
-          <p className="text-sm text-muted mb-4">
-            You haven&apos;t added any accounts yet.
-          </p>
+          <p className="text-sm text-muted mb-4">{t("noAccountsAdded")}</p>
           <button
             type="button"
             onClick={openNew}
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 transition cursor-pointer"
           >
-            <Plus className="h-4 w-4" /> Create Your First Account
+            <Plus className="h-4 w-4" /> {t("createYourFirstAccount")}
           </button>
         </div>
       ) : (
@@ -219,8 +248,7 @@ export default function AccountsPage() {
                               {acc.name}
                             </h3>
                             <p className="text-xs text-muted">
-                              {ACCOUNT_TYPE_LABELS[acc.type] || acc.type} ·{" "}
-                              {acc.currency}
+                              {typeLabel(acc.type)} · {acc.currency}
                             </p>
                           </div>
                         </div>
@@ -245,9 +273,9 @@ export default function AccountsPage() {
                       {acc.type === "credit" && acc.credit_limit && (
                         <div className="mt-3 pt-3 border-t border-card-border">
                           <div className="flex justify-between text-[11px] text-muted mb-1">
-                            <span>Credit used</span>
+                            <span>{t("creditUsed")}</span>
                             <span className="tabular-nums">
-                              {Math.round(creditPct)}% of{" "}
+                              {Math.round(creditPct)}% {t("creditOf")}{" "}
                               {formatMoney(acc.credit_limit, acc.currency)}
                             </span>
                           </div>
@@ -286,7 +314,7 @@ export default function AccountsPage() {
           >
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-base font-semibold">
-                {editing ? "Edit Account" : "New Account"}
+                {editing ? t("editAccount") : t("newAccount")}
               </h2>
               <button
                 type="button"
@@ -300,14 +328,14 @@ export default function AccountsPage() {
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">
-                  Account Name
+                  {t("accountName")}
                 </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. KBank Savings, Chase Visa"
+                  placeholder={t("accountNamePlaceholder")}
                   className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
                 />
               </div>
@@ -315,25 +343,25 @@ export default function AccountsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">
-                    Type
+                    {t("accountType")}
                   </label>
                   <select
                     value={type}
                     onChange={(e) => setType(e.target.value as AccountType)}
                     className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
                   >
-                    <option value="bank">Bank Account</option>
-                    <option value="cash">Cash Wallet</option>
-                    <option value="credit">Credit Card</option>
-                    <option value="investment">Investment</option>
-                    <option value="asset">Asset</option>
-                    <option value="liability">Liability</option>
+                    <option value="bank">{t("typeBank")}</option>
+                    <option value="cash">{t("typeCash")}</option>
+                    <option value="credit">{t("typeCredit")}</option>
+                    <option value="investment">{t("typeInvestment")}</option>
+                    <option value="asset">{t("typeAsset")}</option>
+                    <option value="liability">{t("typeLiability")}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">
-                    Currency
+                    {t("currency")}
                   </label>
                   <select
                     value={currency}
@@ -352,7 +380,7 @@ export default function AccountsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">
-                    Initial Balance
+                    {t("initialBalance")}
                   </label>
                   <input
                     type="number"
@@ -365,14 +393,14 @@ export default function AccountsPage() {
                 {type === "credit" && (
                   <div>
                     <label className="block text-xs font-medium text-muted mb-1">
-                      Credit Limit
+                      {t("creditLimit")}
                     </label>
                     <input
                       type="number"
                       step="any"
                       value={creditLimit}
                       onChange={(e) => setCreditLimit(e.target.value)}
-                      placeholder="Optional"
+                      placeholder={t("optional")}
                       className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -381,7 +409,7 @@ export default function AccountsPage() {
 
               <div>
                 <label className="block text-xs font-medium text-muted mb-2">
-                  Accent Color
+                  {t("accentColor")}
                 </label>
                 <div className="flex items-center gap-2">
                   {ACCOUNT_COLORS.map((c) => (
@@ -407,7 +435,7 @@ export default function AccountsPage() {
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 px-3.5 py-2.5 text-sm font-medium transition cursor-pointer"
                   >
                     <Archive className="h-4 w-4" />
-                    Archive
+                    {t("archive")}
                   </button>
                 )}
                 <button
@@ -416,10 +444,10 @@ export default function AccountsPage() {
                   className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 text-sm transition cursor-pointer"
                 >
                   {saving
-                    ? "Saving..."
+                    ? t("saving")
                     : editing
-                    ? "Save Changes"
-                    : "Create Account"}
+                    ? t("saveChanges")
+                    : t("createAccountBtn")}
                 </button>
               </div>
             </form>

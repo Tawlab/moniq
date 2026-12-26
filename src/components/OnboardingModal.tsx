@@ -5,10 +5,12 @@ import { getSupabase } from "@/lib/supabase";
 import { CURRENCIES } from "@/lib/currency";
 import type { AccountType } from "@/lib/types";
 import { useMoniq } from "@/context/MoniqContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { ArrowRight, Check, Sparkles, Wallet } from "lucide-react";
 
 export function OnboardingModal() {
   const { user, profile, accounts, loading, refreshData } = useMoniq();
+  const { t } = useLanguage();
   const supabase = getSupabase();
 
   const [step, setStep] = useState<1 | 2>(1);
@@ -60,9 +62,11 @@ export function OnboardingModal() {
             </div>
             <div>
               <h2 className="text-base font-semibold">
-                {step === 1 ? "Welcome to Moniq" : "Create your first account"}
+                {step === 1 ? t("welcomeMoniq") : t("createFirstAccount")}
               </h2>
-              <p className="text-xs text-muted">Step {step} of 2</p>
+              <p className="text-xs text-muted">
+                {t("stepOf")} {step} {t("of")} 2
+              </p>
             </div>
           </div>
           <button
@@ -70,16 +74,13 @@ export function OnboardingModal() {
             onClick={() => setDismissed(true)}
             className="text-xs text-muted hover:text-foreground cursor-pointer"
           >
-            Skip
+            {t("skip")}
           </button>
         </div>
 
         {step === 1 ? (
           <div className="space-y-4">
-            <p className="text-sm text-muted">
-              Choose your primary currency for net worth &amp; analytics reports.
-              You can still add accounts in any currency.
-            </p>
+            <p className="text-sm text-muted">{t("chooseCurrencyDesc")}</p>
             <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
               {CURRENCIES.map((c) => (
                 <button
@@ -109,21 +110,21 @@ export function OnboardingModal() {
               onClick={() => setStep(2)}
               className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 text-sm transition cursor-pointer"
             >
-              Continue <ArrowRight className="h-4 w-4" />
+              {t("continue")} <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         ) : (
           <form onSubmit={handleComplete} className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-muted mb-1.5">
-                Account Name
+                {t("accountName")}
               </label>
               <input
                 type="text"
                 required
                 value={accountName}
                 onChange={(e) => setAccountName(e.target.value)}
-                placeholder="e.g. Kasikorn Bank, Cash Wallet"
+                placeholder={t("accountNamePlaceholder")}
                 className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
               />
             </div>
@@ -131,7 +132,7 @@ export function OnboardingModal() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-muted mb-1.5">
-                  Type
+                  {t("accountType")}
                 </label>
                 <select
                   value={accountType}
@@ -140,15 +141,15 @@ export function OnboardingModal() {
                   }
                   className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
                 >
-                  <option value="bank">Bank Account</option>
-                  <option value="cash">Cash Wallet</option>
-                  <option value="credit">Credit Card</option>
-                  <option value="investment">Investment</option>
+                  <option value="bank">{t("typeBank")}</option>
+                  <option value="cash">{t("typeCash")}</option>
+                  <option value="credit">{t("typeCredit")}</option>
+                  <option value="investment">{t("typeInvestment")}</option>
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-muted mb-1.5">
-                  Current Balance ({baseCurrency})
+                  {t("currentBalance")} ({baseCurrency})
                 </label>
                 <input
                   type="number"
@@ -166,14 +167,14 @@ export function OnboardingModal() {
                 onClick={() => setStep(1)}
                 className="flex-1 rounded-xl border border-card-border py-2.5 text-sm font-medium hover:bg-muted-bg transition cursor-pointer"
               >
-                Back
+                {t("back")}
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 className="flex-[2] rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 text-sm transition cursor-pointer"
               >
-                {saving ? "Creating..." : "Start Tracking"}
+                {saving ? t("creating") : t("startTracking")}
               </button>
             </div>
           </form>

@@ -22,6 +22,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { formatMoney } from "@/lib/currency";
 import { getAccountTypeIcon, getIconComponent } from "@/lib/icons";
 
@@ -35,6 +36,7 @@ export default function DashboardPage() {
     baseCurrency,
     openQuickAdd,
   } = useMoniq();
+  const { locale, t } = useLanguage();
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -55,13 +57,15 @@ export default function DashboardPage() {
     ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
     : "";
 
+  const dateLocale = locale === "th" ? "th-TH" : "en-US";
+
   const monthlyStats = useMemo(() => {
     let income = 0;
     let expense = 0;
     const catTotals = new Map<string, number>();
 
     for (const tx of transactions) {
-      if (!tx.date.startsWith(currentMonthKey)) continue;
+      if (!currentMonthKey || !tx.date.startsWith(currentMonthKey)) continue;
       const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
       if (tx.type === "income") {
         income += baseAmt;
@@ -88,14 +92,21 @@ export default function DashboardPage() {
     return { income, expense, net, savingsRate, topCategories };
   }, [transactions, currentMonthKey, categoryMap]);
 
-  // Last 6 months cash flow chart data
   const cashFlowData = useMemo(() => {
     if (!now) return [];
-    const months: { key: string; label: string; income: number; expense: number }[] = [];
+    const months: {
+      key: string;
+      label: string;
+      income: number;
+      expense: number;
+    }[] = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      const label = d.toLocaleDateString("en-US", { month: "short" });
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}`;
+      const label = d.toLocaleDateString(dateLocale, { month: "short" });
       months.push({ key, label, income: 0, expense: 0 });
     }
     const map = new Map(months.map((m) => [m.key, m]));
@@ -108,7 +119,7 @@ export default function DashboardPage() {
       else if (tx.type === "expense") bucket.expense += baseAmt;
     }
     return months;
-  }, [transactions, now]);
+  }, [transactions, now, dateLocale]);
 
   const recentTransactions = transactions.slice(0, 6);
 
@@ -119,13 +130,16 @@ export default function DashboardPage() {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
             {profile?.full_name
-              ? `Welcome back, ${profile.full_name.split(" ")[0]}`
-              : "Overview"}
+              ? `${t("welcomeBack")}, ${profile.full_name.split(" ")[0]}`
+              : t("overview")}
           </h1>
           <p className="text-xs sm:text-sm text-muted">
             {now
-              ? now.toLocaleDateString("en-US", { month: "long", year: "numeric" })
-              : "Overview"}
+              ? now.toLocaleDateString(dateLocale, {
+                  month: "long",
+                  year: "numeric",
+                })
+              : t("overview")}
           </p>
         </div>
         <button
@@ -134,7 +148,7 @@ export default function DashboardPage() {
           className="hidden sm:inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 transition shadow-sm cursor-pointer"
         >
           <Plus className="h-4 w-4" />
-          Quick Add
+          {t("quickAdd")}
         </button>
       </div>
 
@@ -142,20 +156,20 @@ export default function DashboardPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         <div className="col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-emerald-950 dark:to-slate-900 text-white p-4 sm:p-5 border border-slate-800 shadow-sm">
           <div className="flex items-center justify-between text-slate-300 text-xs font-medium mb-2">
-            <span>Net Worth</span>
+            <span>{t("netWorth")}</span>
             <Wallet className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight">
             {formatMoney(netWorth, baseCurrency)}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">
-            Across {accounts.length} account{accounts.length === 1 ? "" : "s"}
+            {t("acrossAccounts")} {accounts.length} {t("accountsUnit")}
           </p>
         </div>
 
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
-            <span>Income</span>
+            <span>{t("income")}</span>
             <span className="h-6 w-6 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
               <ArrowDownLeft className="h-3.5 w-3.5" />
             </span>
@@ -163,12 +177,12 @@ export default function DashboardPage() {
           <p className="text-lg sm:text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
             {formatMoney(monthlyStats.income, baseCurrency)}
           </p>
-          <p className="text-[11px] text-muted mt-1">This month</p>
+          <p className="text-[11px] text-muted mt-1">{t("thisMonth")}</p>
         </div>
 
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
-            <span>Expenses</span>
+            <span>{t("expense")}</span>
             <span className="h-6 w-6 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center">
               <ArrowUpRight className="h-3.5 w-3.5" />
             </span>
@@ -176,48 +190,48 @@ export default function DashboardPage() {
           <p className="text-lg sm:text-2xl font-bold tabular-nums text-rose-500">
             {formatMoney(monthlyStats.expense, baseCurrency)}
           </p>
-          <p className="text-[11px] text-muted mt-1">This month</p>
+          <p className="text-[11px] text-muted mt-1">{t("thisMonth")}</p>
         </div>
 
         <div className="col-span-2 sm:col-span-1 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
-            <span>Net Cash Flow</span>
+            <span>{t("netCashFlow")}</span>
             <span className="h-6 w-6 rounded-lg bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
               <TrendingUp className="h-3.5 w-3.5" />
             </span>
           </div>
           <p
             className={`text-lg sm:text-2xl font-bold tabular-nums ${
-              monthlyStats.net >= 0
-                ? "text-foreground"
-                : "text-rose-500"
+              monthlyStats.net >= 0 ? "text-foreground" : "text-rose-500"
             }`}
           >
             {formatMoney(monthlyStats.net, baseCurrency, { showSign: true })}
           </p>
           <p className="text-[11px] text-muted mt-1">
-            Savings rate: <span className="font-semibold">{monthlyStats.savingsRate}%</span>
+            {t("savingsRate")}:{" "}
+            <span className="font-semibold">{monthlyStats.savingsRate}%</span>
           </p>
         </div>
       </div>
 
       {/* Main Bento Grid: Chart + Top Spending */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-6">
-        {/* 6-Month Cash Flow Chart */}
         <div className="lg:col-span-2 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-sm font-semibold">Cash Flow (6 Months)</h2>
-              <p className="text-xs text-muted">Income vs Expenses in {baseCurrency}</p>
+              <h2 className="text-sm font-semibold">{t("cashFlow6m")}</h2>
+              <p className="text-xs text-muted">
+                {t("incomeVsExpenseIn")} {baseCurrency}
+              </p>
             </div>
             <div className="flex items-center gap-3 text-xs text-muted">
               <span className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                Income
+                {t("income")}
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                Expense
+                {t("expense")}
               </span>
             </div>
           </div>
@@ -254,20 +268,18 @@ export default function DashboardPage() {
                     backgroundColor: "var(--card)",
                     fontSize: "12px",
                   }}
-                  formatter={(value) =>
-                    formatMoney(Number(value), baseCurrency)
-                  }
+                  formatter={(value) => formatMoney(Number(value), baseCurrency)}
                 />
                 <Bar
                   dataKey="income"
-                  name="Income"
+                  name={t("income")}
                   fill="#10b981"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
                 />
                 <Bar
                   dataKey="expense"
-                  name="Expense"
+                  name={t("expense")}
                   fill="#f43f5e"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={24}
@@ -280,14 +292,14 @@ export default function DashboardPage() {
         {/* Top Spending Categories */}
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 flex flex-col">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold">Top Spending</h2>
-            <p className="text-xs text-muted">Breakdown this month</p>
+            <h2 className="text-sm font-semibold">{t("topSpending")}</h2>
+            <p className="text-xs text-muted">{t("breakdownThisMonth")}</p>
           </div>
 
           {monthlyStats.topCategories.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-8 text-muted">
-              <p className="text-sm">No expenses recorded yet</p>
-              <p className="text-xs mt-1">Tap + to log your first expense</p>
+              <p className="text-sm">{t("noExpensesYet")}</p>
+              <p className="text-xs mt-1">{t("tapPlusFirst")}</p>
             </div>
           ) : (
             <div className="space-y-3.5 flex-1">
@@ -305,7 +317,7 @@ export default function DashboardPage() {
                           <Icon className="h-3.5 w-3.5" />
                         </span>
                         <span className="font-medium truncate">
-                          {item.category?.name || "Uncategorized"}
+                          {item.category?.name || t("uncategorized")}
                         </span>
                       </div>
                       <div className="text-right shrink-0 ml-2">
@@ -336,25 +348,24 @@ export default function DashboardPage() {
 
       {/* Bottom Grid: Accounts Strip + Recent Transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        {/* Accounts */}
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold">Accounts</h2>
+            <h2 className="text-sm font-semibold">{t("navAccounts")}</h2>
             <Link
               href="/accounts"
               className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5"
             >
-              Manage <ChevronRight className="h-3.5 w-3.5" />
+              {t("manage")} <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           </div>
           {accounts.length === 0 ? (
             <div className="text-center py-6">
-              <p className="text-xs text-muted mb-3">No accounts added yet</p>
+              <p className="text-xs text-muted mb-3">{t("noAccountsYet")}</p>
               <Link
                 href="/accounts"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-muted-bg px-3 py-2 text-xs font-medium hover:bg-card-border transition"
               >
-                <Plus className="h-3.5 w-3.5" /> Add Account
+                <Plus className="h-3.5 w-3.5" /> {t("addAccount")}
               </Link>
             </div>
           ) : (
@@ -402,24 +413,24 @@ export default function DashboardPage() {
         {/* Recent Transactions */}
         <div className="lg:col-span-2 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold">Recent Transactions</h2>
+            <h2 className="text-sm font-semibold">{t("recentTransactions")}</h2>
             <Link
               href="/transactions"
               className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5"
             >
-              View All <ChevronRight className="h-3.5 w-3.5" />
+              {t("viewAll")} <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           {recentTransactions.length === 0 ? (
             <div className="text-center py-10 text-muted">
-              <p className="text-sm">No transactions yet</p>
+              <p className="text-sm">{t("noTransactionsYet")}</p>
               <button
                 type="button"
                 onClick={() => openQuickAdd(null)}
                 className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-4 py-2 transition cursor-pointer"
               >
-                <Plus className="h-3.5 w-3.5" /> Record First Transaction
+                <Plus className="h-3.5 w-3.5" /> {t("recordFirstTx")}
               </button>
             </div>
           ) : (
@@ -456,13 +467,13 @@ export default function DashboardPage() {
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">
                           {tx.type === "transfer"
-                            ? `${acc?.name || "Account"} → ${
-                                toAcc?.name || "Account"
+                            ? `${acc?.name || t("account")} → ${
+                                toAcc?.name || t("account")
                               }`
-                            : tx.payee || cat?.name || "Uncategorized"}
+                            : tx.payee || cat?.name || t("uncategorized")}
                         </p>
                         <p className="text-xs text-muted truncate">
-                          {tx.date} · {acc?.name || "Account"}
+                          {tx.date} · {acc?.name || t("account")}
                           {tx.note ? ` · ${tx.note}` : ""}
                         </p>
                       </div>

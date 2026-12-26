@@ -7,6 +7,7 @@ import { getApproxRate, getCurrencyInfo } from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
 import type { TransactionType } from "@/lib/types";
 import { useMoniq } from "@/context/MoniqContext";
+import { useLanguage } from "@/context/LanguageContext";
 
 export function QuickAddModal() {
   const {
@@ -21,6 +22,7 @@ export function QuickAddModal() {
     lastAccountId,
     setLastAccountId,
   } = useMoniq();
+  const { t } = useLanguage();
 
   const supabase = getSupabase();
   const amountRef = useRef<HTMLInputElement>(null);
@@ -55,7 +57,6 @@ export function QuickAddModal() {
     [categories, type]
   );
 
-  // Initialize form whenever modal opens
   useEffect(() => {
     if (!quickAddOpen) return;
     setError(null);
@@ -103,14 +104,12 @@ export function QuickAddModal() {
     }
   }, [quickAddOpen, editingTransaction, accounts, lastAccountId]);
 
-  // Auto-update exchange rate when account currency differs from baseCurrency
   useEffect(() => {
     if (!quickAddOpen || editingTransaction || !selectedAccount) return;
     const rate = getApproxRate(selectedAccount.currency, baseCurrency);
     setExchangeRate(String(rate));
   }, [selectedAccount, baseCurrency, quickAddOpen, editingTransaction]);
 
-  // Auto-update target transfer amount when currencies differ
   useEffect(() => {
     if (
       type !== "transfer" ||
@@ -143,15 +142,15 @@ export function QuickAddModal() {
 
     const numAmount = Number(amount);
     if (!numAmount || numAmount <= 0) {
-      setError("Please enter a valid amount greater than 0.");
+      setError(t("errValidAmount"));
       return;
     }
     if (!accountId) {
-      setError("Please select an account first.");
+      setError(t("errSelectAccount"));
       return;
     }
     if (type === "transfer" && (!toAccountId || toAccountId === accountId)) {
-      setError("Please choose a different destination account.");
+      setError(t("errDiffAccount"));
       return;
     }
 
@@ -159,7 +158,7 @@ export function QuickAddModal() {
     try {
       const tags = tagsInput
         .split(",")
-        .map((t) => t.trim())
+        .map((tag) => tag.trim())
         .filter(Boolean);
 
       const payload = {
@@ -171,8 +170,7 @@ export function QuickAddModal() {
         amount: numAmount,
         currency: selectedAccount?.currency || baseCurrency,
         exchange_rate: Number(exchangeRate) || 1,
-        to_amount:
-          type === "transfer" ? Number(toAmount) || numAmount : null,
+        to_amount: type === "transfer" ? Number(toAmount) || numAmount : null,
         date,
         payee: payee.trim() || null,
         note: note.trim() || null,
@@ -221,6 +219,14 @@ export function QuickAddModal() {
     selectedAccount?.currency || baseCurrency
   ).symbol;
 
+  const saveLabel = editingTransaction
+    ? t("updateTransaction")
+    : type === "income"
+    ? t("saveIncome")
+    : type === "transfer"
+    ? t("saveTransfer")
+    : t("saveExpense");
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4"
@@ -233,7 +239,7 @@ export function QuickAddModal() {
         {/* Header */}
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold">
-            {editingTransaction ? "Edit Transaction" : "Quick Add"}
+            {editingTransaction ? t("editTransaction") : t("quickAdd")}
           </h2>
           <div className="flex items-center gap-1">
             {editingTransaction && (
@@ -242,7 +248,7 @@ export function QuickAddModal() {
                 onClick={handleDelete}
                 disabled={saving}
                 className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
-                title="Delete"
+                title={t("delete")}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -261,9 +267,21 @@ export function QuickAddModal() {
         <div className="grid grid-cols-3 gap-1 p-1 bg-muted-bg rounded-xl mb-5">
           {(
             [
-              { key: "expense", label: "Expense", activeCls: "bg-rose-500 text-white" },
-              { key: "income", label: "Income", activeCls: "bg-emerald-600 text-white" },
-              { key: "transfer", label: "Transfer", activeCls: "bg-indigo-600 text-white" },
+              {
+                key: "expense",
+                label: t("expense"),
+                activeCls: "bg-rose-500 text-white",
+              },
+              {
+                key: "income",
+                label: t("income"),
+                activeCls: "bg-emerald-600 text-white",
+              },
+              {
+                key: "transfer",
+                label: t("transfer"),
+                activeCls: "bg-indigo-600 text-white",
+              },
             ] as const
           ).map((tab) => (
             <button
@@ -313,14 +331,10 @@ export function QuickAddModal() {
           </div>
 
           {/* Account Selector */}
-          <div
-            className={`grid gap-3 ${
-              type === "transfer" ? "grid-cols-2" : "grid-cols-2"
-            }`}
-          >
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-muted mb-1">
-                {type === "transfer" ? "From Account" : "Account"}
+                {type === "transfer" ? t("fromAccount") : t("account")}
               </label>
               <select
                 value={accountId}
@@ -329,7 +343,7 @@ export function QuickAddModal() {
                 className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
               >
                 {accounts.length === 0 && (
-                  <option value="">No accounts yet</option>
+                  <option value="">{t("noAccountsYet")}</option>
                 )}
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -342,7 +356,7 @@ export function QuickAddModal() {
             {type === "transfer" ? (
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">
-                  To Account
+                  {t("toAccount")}
                 </label>
                 <select
                   value={toAccountId}
@@ -350,7 +364,7 @@ export function QuickAddModal() {
                   required
                   className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
                 >
-                  <option value="">Select target...</option>
+                  <option value="">{t("selectTarget")}</option>
                   {accounts
                     .filter((a) => a.id !== accountId)
                     .map((acc) => (
@@ -363,7 +377,7 @@ export function QuickAddModal() {
             ) : (
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">
-                  Date
+                  {t("date")}
                 </label>
                 <input
                   type="date"
@@ -376,14 +390,13 @@ export function QuickAddModal() {
             )}
           </div>
 
-          {/* Multi-currency rate or Cross-currency transfer target amount */}
           {type === "transfer" &&
             selectedAccount &&
             targetAccount &&
             selectedAccount.currency !== targetAccount.currency && (
               <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-3 flex items-center justify-between gap-3">
                 <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-                  Received ({targetAccount.currency}):
+                  {t("receivedAmount")} ({targetAccount.currency}):
                 </span>
                 <input
                   type="number"
@@ -410,11 +423,11 @@ export function QuickAddModal() {
             </div>
           )}
 
-          {/* Category Icon Grid (for Expense / Income) */}
+          {/* Category Icon Grid */}
           {type !== "transfer" && (
             <div>
               <label className="block text-xs font-medium text-muted mb-2">
-                Category
+                {t("category")}
               </label>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto pr-0.5">
                 {filteredCategories.map((cat) => {
@@ -459,7 +472,7 @@ export function QuickAddModal() {
               ) : (
                 <ChevronDown className="h-3.5 w-3.5" />
               )}
-              {showMore ? "Hide details" : "Add payee, note, or tags"}
+              {showMore ? t("hideDetails") : t("addMoreDetails")}
             </button>
 
             {showMore && (
@@ -467,7 +480,7 @@ export function QuickAddModal() {
                 {type === "transfer" && (
                   <div>
                     <label className="block text-xs font-medium text-muted mb-1">
-                      Date
+                      {t("date")}
                     </label>
                     <input
                       type="date"
@@ -480,38 +493,38 @@ export function QuickAddModal() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-muted mb-1">
-                      Payee / Merchant
+                      {t("payee")}
                     </label>
                     <input
                       type="text"
                       value={payee}
                       onChange={(e) => setPayee(e.target.value)}
-                      placeholder="e.g. Starbucks"
+                      placeholder={t("payeePlaceholder")}
                       className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-muted mb-1">
-                      Tags (comma separated)
+                      {t("tags")}
                     </label>
                     <input
                       type="text"
                       value={tagsInput}
                       onChange={(e) => setTagsInput(e.target.value)}
-                      placeholder="work, coffee"
+                      placeholder={t("tagsPlaceholder")}
                       className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-muted mb-1">
-                    Note
+                    {t("note")}
                   </label>
                   <input
                     type="text"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
-                    placeholder="Optional description..."
+                    placeholder={t("notePlaceholder")}
                     className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-sm outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -530,11 +543,7 @@ export function QuickAddModal() {
                 : "bg-rose-500 hover:bg-rose-400"
             }`}
           >
-            {saving
-              ? "Saving..."
-              : editingTransaction
-              ? "Update Transaction"
-              : `Save ${type.charAt(0).toUpperCase() + type.slice(1)}`}
+            {saving ? t("saving") : saveLabel}
           </button>
         </form>
       </div>
