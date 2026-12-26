@@ -1,69 +1,497 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  ChevronRight,
+  Plus,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { AppShell } from "@/components/AppShell";
+import { useMoniq } from "@/context/MoniqContext";
+import { formatMoney } from "@/lib/currency";
+import { getAccountTypeIcon, getIconComponent } from "@/lib/icons";
+
+export default function DashboardPage() {
+  const {
+    profile,
+    accounts,
+    categories,
+    transactions,
+    netWorth,
+    baseCurrency,
+    openQuickAdd,
+  } = useMoniq();
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  const accountMap = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts]
+  );
+
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+  }, []);
+
+  const currentMonthKey = now
+    ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+    : "";
+
+  const monthlyStats = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    const catTotals = new Map<string, number>();
+
+    for (const tx of transactions) {
+      if (!tx.date.startsWith(currentMonthKey)) continue;
+      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      if (tx.type === "income") {
+        income += baseAmt;
+      } else if (tx.type === "expense") {
+        expense += baseAmt;
+        const key = tx.category_id || "uncategorized";
+        catTotals.set(key, (catTotals.get(key) || 0) + baseAmt);
+      }
+    }
+
+    const topCategories = Array.from(catTotals.entries())
+      .map(([catId, total]) => ({
+        id: catId,
+        category: categoryMap.get(catId),
+        total,
+        pct: expense > 0 ? (total / expense) * 100 : 0,
+      }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 5);
+
+    const net = income - expense;
+    const savingsRate = income > 0 ? Math.round((net / income) * 100) : 0;
+
+    return { income, expense, net, savingsRate, topCategories };
+  }, [transactions, currentMonthKey, categoryMap]);
+
+  // Last 6 months cash flow chart data
+  const cashFlowData = useMemo(() => {
+    if (!now) return [];
+    const months: { key: string; label: string; income: number; expense: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString("en-US", { month: "short" });
+      months.push({ key, label, income: 0, expense: 0 });
+    }
+    const map = new Map(months.map((m) => [m.key, m]));
+    for (const tx of transactions) {
+      const mKey = tx.date.slice(0, 7);
+      const bucket = map.get(mKey);
+      if (!bucket) continue;
+      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      if (tx.type === "income") bucket.income += baseAmt;
+      else if (tx.type === "expense") bucket.expense += baseAmt;
+    }
+    return months;
+  }, [transactions, now]);
+
+  const recentTransactions = transactions.slice(0, 6);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <AppShell>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+            {profile?.full_name
+              ? `Welcome back, ${profile.full_name.split(" ")[0]}`
+              : "Overview"}
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-xs sm:text-sm text-muted">
+            {now
+              ? now.toLocaleDateString("en-US", { month: "long", year: "numeric" })
+              : "Overview"}
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <button
+          type="button"
+          onClick={() => openQuickAdd(null)}
+          className="hidden sm:inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 transition shadow-sm cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          Quick Add
+        </button>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+        <div className="col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-emerald-950 dark:to-slate-900 text-white p-4 sm:p-5 border border-slate-800 shadow-sm">
+          <div className="flex items-center justify-between text-slate-300 text-xs font-medium mb-2">
+            <span>Net Worth</span>
+            <Wallet className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight">
+            {formatMoney(netWorth, baseCurrency)}
+          </p>
+          <p className="text-[11px] text-slate-400 mt-1">
+            Across {accounts.length} account{accounts.length === 1 ? "" : "s"}
+          </p>
         </div>
-      </main>
-    </div>
+
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
+            <span>Income</span>
+            <span className="h-6 w-6 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+              <ArrowDownLeft className="h-3.5 w-3.5" />
+            </span>
+          </div>
+          <p className="text-lg sm:text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {formatMoney(monthlyStats.income, baseCurrency)}
+          </p>
+          <p className="text-[11px] text-muted mt-1">This month</p>
+        </div>
+
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
+            <span>Expenses</span>
+            <span className="h-6 w-6 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center">
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </span>
+          </div>
+          <p className="text-lg sm:text-2xl font-bold tabular-nums text-rose-500">
+            {formatMoney(monthlyStats.expense, baseCurrency)}
+          </p>
+          <p className="text-[11px] text-muted mt-1">This month</p>
+        </div>
+
+        <div className="col-span-2 sm:col-span-1 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <div className="flex items-center justify-between text-muted text-xs font-medium mb-2">
+            <span>Net Cash Flow</span>
+            <span className="h-6 w-6 rounded-lg bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
+              <TrendingUp className="h-3.5 w-3.5" />
+            </span>
+          </div>
+          <p
+            className={`text-lg sm:text-2xl font-bold tabular-nums ${
+              monthlyStats.net >= 0
+                ? "text-foreground"
+                : "text-rose-500"
+            }`}
+          >
+            {formatMoney(monthlyStats.net, baseCurrency, { showSign: true })}
+          </p>
+          <p className="text-[11px] text-muted mt-1">
+            Savings rate: <span className="font-semibold">{monthlyStats.savingsRate}%</span>
+          </p>
+        </div>
+      </div>
+
+      {/* Main Bento Grid: Chart + Top Spending */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-6">
+        {/* 6-Month Cash Flow Chart */}
+        <div className="lg:col-span-2 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-semibold">Cash Flow (6 Months)</h2>
+              <p className="text-xs text-muted">Income vs Expenses in {baseCurrency}</p>
+            </div>
+            <div className="flex items-center gap-3 text-xs text-muted">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                Income
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                Expense
+              </span>
+            </div>
+          </div>
+
+          <div className="h-56 sm:h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={cashFlowData} barGap={6}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke="currentColor"
+                  className="text-card-border"
+                />
+                <XAxis
+                  dataKey="label"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: "#94a3b8" }}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  width={52}
+                  tick={{ fontSize: 11, fill: "#94a3b8" }}
+                  tickFormatter={(v) =>
+                    formatMoney(Number(v), baseCurrency, { compact: true })
+                  }
+                />
+                <Tooltip
+                  cursor={{ fill: "rgba(148,163,184,0.1)" }}
+                  contentStyle={{
+                    borderRadius: "12px",
+                    border: "1px solid var(--card-border)",
+                    backgroundColor: "var(--card)",
+                    fontSize: "12px",
+                  }}
+                  formatter={(value) =>
+                    formatMoney(Number(value), baseCurrency)
+                  }
+                />
+                <Bar
+                  dataKey="income"
+                  name="Income"
+                  fill="#10b981"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={24}
+                />
+                <Bar
+                  dataKey="expense"
+                  name="Expense"
+                  fill="#f43f5e"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={24}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Top Spending Categories */}
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 flex flex-col">
+          <div className="mb-4">
+            <h2 className="text-sm font-semibold">Top Spending</h2>
+            <p className="text-xs text-muted">Breakdown this month</p>
+          </div>
+
+          {monthlyStats.topCategories.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center py-8 text-muted">
+              <p className="text-sm">No expenses recorded yet</p>
+              <p className="text-xs mt-1">Tap + to log your first expense</p>
+            </div>
+          ) : (
+            <div className="space-y-3.5 flex-1">
+              {monthlyStats.topCategories.map((item) => {
+                const Icon = getIconComponent(item.category?.icon);
+                const color = item.category?.color || "#64748b";
+                return (
+                  <div key={item.id}>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-6 w-6 rounded-lg flex items-center justify-center text-white shrink-0"
+                          style={{ backgroundColor: color }}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="font-medium truncate">
+                          {item.category?.name || "Uncategorized"}
+                        </span>
+                      </div>
+                      <div className="text-right shrink-0 ml-2">
+                        <span className="font-semibold tabular-nums">
+                          {formatMoney(item.total, baseCurrency)}
+                        </span>
+                        <span className="text-muted ml-1.5 tabular-nums">
+                          {Math.round(item.pct)}%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted-bg overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${Math.min(100, item.pct)}%`,
+                          backgroundColor: color,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Grid: Accounts Strip + Recent Transactions */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        {/* Accounts */}
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold">Accounts</h2>
+            <Link
+              href="/accounts"
+              className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5"
+            >
+              Manage <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          {accounts.length === 0 ? (
+            <div className="text-center py-6">
+              <p className="text-xs text-muted mb-3">No accounts added yet</p>
+              <Link
+                href="/accounts"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-muted-bg px-3 py-2 text-xs font-medium hover:bg-card-border transition"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Account
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {accounts.slice(0, 5).map((acc) => {
+                const Icon = getAccountTypeIcon(acc.type);
+                return (
+                  <div
+                    key={acc.id}
+                    className="flex items-center justify-between rounded-xl border border-card-border px-3 py-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="h-8 w-8 rounded-lg flex items-center justify-center text-white shrink-0"
+                        style={{ backgroundColor: acc.color || "#0f172a" }}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">
+                          {acc.name}
+                        </p>
+                        <p className="text-[11px] text-muted uppercase">
+                          {acc.type} · {acc.currency}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 ml-2">
+                      <p className="text-sm font-semibold tabular-nums">
+                        {formatMoney(acc.current_balance, acc.currency)}
+                      </p>
+                      {acc.currency !== baseCurrency && (
+                        <p className="text-[10px] text-muted tabular-nums">
+                          ≈ {formatMoney(acc.base_balance, baseCurrency)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Recent Transactions */}
+        <div className="lg:col-span-2 rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold">Recent Transactions</h2>
+            <Link
+              href="/transactions"
+              className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-0.5"
+            >
+              View All <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          {recentTransactions.length === 0 ? (
+            <div className="text-center py-10 text-muted">
+              <p className="text-sm">No transactions yet</p>
+              <button
+                type="button"
+                onClick={() => openQuickAdd(null)}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-4 py-2 transition cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" /> Record First Transaction
+              </button>
+            </div>
+          ) : (
+            <div className="divide-y divide-card-border">
+              {recentTransactions.map((tx) => {
+                const cat = tx.category_id
+                  ? categoryMap.get(tx.category_id)
+                  : null;
+                const acc = accountMap.get(tx.account_id);
+                const toAcc = tx.to_account_id
+                  ? accountMap.get(tx.to_account_id)
+                  : null;
+                const Icon =
+                  tx.type === "transfer"
+                    ? ArrowLeftRight
+                    : getIconComponent(cat?.icon);
+                const color =
+                  tx.type === "transfer" ? "#6366f1" : cat?.color || "#64748b";
+
+                return (
+                  <button
+                    key={tx.id}
+                    type="button"
+                    onClick={() => openQuickAdd(tx)}
+                    className="w-full flex items-center justify-between py-3 first:pt-0 last:pb-0 hover:bg-muted-bg/50 -mx-2 px-2 rounded-xl transition text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="h-9 w-9 rounded-xl flex items-center justify-center text-white shrink-0"
+                        style={{ backgroundColor: color }}
+                      >
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">
+                          {tx.type === "transfer"
+                            ? `${acc?.name || "Account"} → ${
+                                toAcc?.name || "Account"
+                              }`
+                            : tx.payee || cat?.name || "Uncategorized"}
+                        </p>
+                        <p className="text-xs text-muted truncate">
+                          {tx.date} · {acc?.name || "Account"}
+                          {tx.note ? ` · ${tx.note}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 ml-3">
+                      <p
+                        className={`text-sm font-semibold tabular-nums ${
+                          tx.type === "income"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : tx.type === "transfer"
+                            ? "text-indigo-500"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {tx.type === "income"
+                          ? "+"
+                          : tx.type === "expense"
+                          ? "-"
+                          : ""}
+                        {formatMoney(tx.amount, tx.currency)}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </AppShell>
   );
 }

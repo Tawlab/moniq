@@ -1,0 +1,295 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { User } from "@supabase/supabase-js";
+import { usePathname, useRouter } from "next/navigation";
+import { getSupabase } from "@/lib/supabase";
+import { getApproxRate } from "@/lib/currency";
+import type {
+  Account,
+  AccountWithBalance,
+  Category,
+  Profile,
+  Transaction,
+} from "@/lib/types";
+
+interface MoniqContextValue {
+  user: User | null;
+  profile: Profile | null;
+  accounts: AccountWithBalance[];
+  categories: Category[];
+  transactions: Transaction[];
+  netWorth: number;
+  baseCurrency: string;
+  loading: boolean;
+  refreshData: () => Promise<void>;
+  signOut: () => Promise<void>;
+  quickAddOpen: boolean;
+  editingTransaction: Transaction | null;
+  openQuickAdd: (tx?: Transaction | null) => void;
+  closeQuickAdd: () => void;
+  lastAccountId: string | null;
+  setLastAccountId: (id: string) => void;
+}
+
+const MoniqContext = createContext<MoniqContextValue | null>(null);
+
+export function MoniqProvider({ children }: { children: React.ReactNode }) {
+  const supabase = useMemo(() => getSupabase(), []);
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
+
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [rawAccounts, setRawAccounts] = useState<Account[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] =
+    useState<Transaction | null>(null);
+  const [lastAccountId, setLastAccountIdState] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("moniq_last_account_id");
+      if (saved) setLastAccountIdState(saved);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setLastAccountId = useCallback((id: string) => {
+    setLastAccountIdState(id);
+    try {
+      localStorage.setItem("moniq_last_account_id", id);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const fetchAll = useCallback(
+    async (uid: string) => {
+      setDataLoading(true);
+      try {
+        const [profRes, accRes, catRes, txRes] = await Promise.all([
+          supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
+          supabase
+            .from("accounts")
+            .select("*")
+            .eq("user_id", uid)
+            .eq("is_archived", false)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("categories")
+            .select("*")
+            .eq("user_id", uid)
+            .order("name", { ascending: true }),
+          supabase
+            .from("transactions")
+            .select("*")
+            .eq("user_id", uid)
+            .order("date", { ascending: false })
+            .order("created_at", { ascending: false })
+            .limit(1000),
+        ]);
+
+        if (profRes.data) setProfile(profRes.data as Profile);
+        if (accRes.data) setRawAccounts(accRes.data as Account[]);
+        if (catRes.data) setCategories(catRes.data as Category[]);
+        if (txRes.data) setTransactions(txRes.data as Transaction[]);
+      } finally {
+        setDataLoading(false);
+      }
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      setUser(data.user ?? null);
+      setAuthReady(true);
+      if (data.user) {
+        fetchAll(data.user.id);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        const nextUser = session?.user ?? null;
+        setUser(nextUser);
+        setAuthReady(true);
+        if (nextUser) {
+          fetchAll(nextUser.id);
+        } else {
+          setProfile(null);
+          setRawAccounts([]);
+          setCategories([]);
+          setTransactions([]);
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [supabase, fetchAll]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user && pathname !== "/login") {
+      router.replace("/login");
+    } else if (user && pathname === "/login") {
+      router.replace("/");
+    }
+  }, [authReady, user, pathname, router]);
+
+  // Global 'N' shortcut to open Quick Add on desktop
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!user || quickAddOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        setEditingTransaction(null);
+        setQuickAddOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [user, quickAddOpen]);
+
+  const baseCurrency = profile?.base_currency || "THB";
+
+  const accounts = useMemo<AccountWithBalance[]>(() => {
+    const deltaMap = new Map<string, number>();
+
+    for (const tx of transactions) {
+      const amt = Number(tx.amount) || 0;
+      if (tx.type === "income") {
+        deltaMap.set(tx.account_id, (deltaMap.get(tx.account_id) || 0) + amt);
+      } else if (tx.type === "expense") {
+        deltaMap.set(tx.account_id, (deltaMap.get(tx.account_id) || 0) - amt);
+      } else if (tx.type === "transfer") {
+        deltaMap.set(tx.account_id, (deltaMap.get(tx.account_id) || 0) - amt);
+        if (tx.to_account_id) {
+          const incoming = tx.to_amount != null ? Number(tx.to_amount) : amt;
+          deltaMap.set(
+            tx.to_account_id,
+            (deltaMap.get(tx.to_account_id) || 0) + incoming
+          );
+        }
+      }
+    }
+
+    return rawAccounts.map((acc) => {
+      const current =
+        (Number(acc.initial_balance) || 0) + (deltaMap.get(acc.id) || 0);
+      const rate = getApproxRate(acc.currency, baseCurrency);
+      return {
+        ...acc,
+        current_balance: current,
+        base_balance: current * rate,
+      };
+    });
+  }, [rawAccounts, transactions, baseCurrency]);
+
+  const netWorth = useMemo(
+    () => accounts.reduce((sum, acc) => sum + acc.base_balance, 0),
+    [accounts]
+  );
+
+  const refreshData = useCallback(async () => {
+    if (user) {
+      await fetchAll(user.id);
+    }
+  }, [user, fetchAll]);
+
+  const signOut = useCallback(async () => {
+    await supabase.auth.signOut();
+    router.replace("/login");
+  }, [supabase, router]);
+
+  const openQuickAdd = useCallback((tx?: Transaction | null) => {
+    setEditingTransaction(tx ?? null);
+    setQuickAddOpen(true);
+  }, []);
+
+  const closeQuickAdd = useCallback(() => {
+    setQuickAddOpen(false);
+    setEditingTransaction(null);
+  }, []);
+
+  const value = useMemo<MoniqContextValue>(
+    () => ({
+      user,
+      profile,
+      accounts,
+      categories,
+      transactions,
+      netWorth,
+      baseCurrency,
+      loading: !authReady || dataLoading,
+      refreshData,
+      signOut,
+      quickAddOpen,
+      editingTransaction,
+      openQuickAdd,
+      closeQuickAdd,
+      lastAccountId,
+      setLastAccountId,
+    }),
+    [
+      user,
+      profile,
+      accounts,
+      categories,
+      transactions,
+      netWorth,
+      baseCurrency,
+      authReady,
+      dataLoading,
+      refreshData,
+      signOut,
+      quickAddOpen,
+      editingTransaction,
+      openQuickAdd,
+      closeQuickAdd,
+      lastAccountId,
+      setLastAccountId,
+    ]
+  );
+
+  return (
+    <MoniqContext.Provider value={value}>{children}</MoniqContext.Provider>
+  );
+}
+
+export function useMoniq() {
+  const ctx = useContext(MoniqContext);
+  if (!ctx) throw new Error("useMoniq must be used inside MoniqProvider");
+  return ctx;
+}

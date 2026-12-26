@@ -1,0 +1,68 @@
+export type AccountType =
+  | "cash"
+  | "bank"
+  | "credit"
+  | "investment"
+  | "asset"
+  | "liability";
+
+export type TransactionType = "income" | "expense" | "transfer";
+export type CategoryType = "income" | "expense";
+
+export interface Profile {
+  id: string;
+  full_name: string | null;
+  base_currency: string;
+  budget_start_day: number;
+  created_at: string;
+}
+
+export interface Account {
+  id: string;
+  user_id: string;
+  name: string;
+  type: AccountType;
+  currency: string;
+  initial_balance: number;
+  credit_limit: number | null;
+  icon: string | null;
+  color: string | null;
+  is_archived: boolean;
+  created_at: string;
+}
+
+export interface AccountWithBalance extends Account {
+  current_balance: number;
+  base_balance: number;
+}
+
+export interface Category {
+  id: string;
+  user_id: string;
+  parent_id: string | null;
+  name: string;
+  type: CategoryType;
+  icon: string | null;
+  color: string | null;
+  created_at: string;
+}
+
+export interface Transaction {
+  id: string;
+  user_id: string;
+  account_id: string;
+  to_account_id: string | null;
+  category_id: string | null;
+  type: TransactionType;
+  amount: number;
+  currency: string;
+  exchange_rate: number;
+  to_amount: number | null;
+  date: string;
+  payee: string | null;
+  note: string | null;
+  tags: string[];
+  receipt_url: string | null;
+  is_cleared: boolean;
+  created_at: string;
+}

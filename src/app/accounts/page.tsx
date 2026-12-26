@@ -1,0 +1,431 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Archive, Pencil, Plus, X } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { useMoniq } from "@/context/MoniqContext";
+import { getSupabase } from "@/lib/supabase";
+import { CURRENCIES, formatMoney } from "@/lib/currency";
+import { ACCOUNT_TYPE_LABELS, getAccountTypeIcon } from "@/lib/icons";
+import type { AccountType, AccountWithBalance } from "@/lib/types";
+
+const ACCOUNT_COLORS = [
+  "#10b981",
+  "#3b82f6",
+  "#6366f1",
+  "#8b5cf6",
+  "#ec4899",
+  "#f97316",
+  "#0f172a",
+  "#14b8a6",
+];
+
+export default function AccountsPage() {
+  const { user, accounts, netWorth, baseCurrency, refreshData } = useMoniq();
+  const supabase = getSupabase();
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<AccountWithBalance | null>(null);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<AccountType>("bank");
+  const [currency, setCurrency] = useState(baseCurrency);
+  const [initialBalance, setInitialBalance] = useState("0");
+  const [creditLimit, setCreditLimit] = useState("");
+  const [color, setColor] = useState(ACCOUNT_COLORS[0]);
+  const [saving, setSaving] = useState(false);
+
+  const grouped = useMemo(() => {
+    const groups: { title: string; types: AccountType[]; items: AccountWithBalance[] }[] = [
+      { title: "Cash & Bank", types: ["cash", "bank"], items: [] },
+      { title: "Credit Cards", types: ["credit"], items: [] },
+      { title: "Investments & Assets", types: ["investment", "asset"], items: [] },
+      { title: "Liabilities", types: ["liability"], items: [] },
+    ];
+    for (const acc of accounts) {
+      const target = groups.find((g) => g.types.includes(acc.type));
+      if (target) target.items.push(acc);
+    }
+    return groups.filter((g) => g.items.length > 0);
+  }, [accounts]);
+
+  const totals = useMemo(() => {
+    let assets = 0;
+    let liabilities = 0;
+    for (const acc of accounts) {
+      if (acc.base_balance >= 0) assets += acc.base_balance;
+      else liabilities += Math.abs(acc.base_balance);
+    }
+    return { assets, liabilities };
+  }, [accounts]);
+
+  const openNew = () => {
+    setEditing(null);
+    setName("");
+    setType("bank");
+    setCurrency(baseCurrency);
+    setInitialBalance("0");
+    setCreditLimit("");
+    setColor(ACCOUNT_COLORS[0]);
+    setModalOpen(true);
+  };
+
+  const openEdit = (acc: AccountWithBalance) => {
+    setEditing(acc);
+    setName(acc.name);
+    setType(acc.type);
+    setCurrency(acc.currency);
+    setInitialBalance(String(acc.initial_balance));
+    setCreditLimit(acc.credit_limit != null ? String(acc.credit_limit) : "");
+    setColor(acc.color || ACCOUNT_COLORS[0]);
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !name.trim()) return;
+    setSaving(true);
+    try {
+      const payload = {
+        user_id: user.id,
+        name: name.trim(),
+        type,
+        currency,
+        initial_balance: Number(initialBalance) || 0,
+        credit_limit:
+          type === "credit" && creditLimit ? Number(creditLimit) : null,
+        color,
+      };
+      if (editing) {
+        await supabase.from("accounts").update(payload).eq("id", editing.id);
+      } else {
+        await supabase.from("accounts").insert(payload);
+      }
+      await refreshData();
+      setModalOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleArchive = async (id: string) => {
+    setSaving(true);
+    try {
+      await supabase
+        .from("accounts")
+        .update({ is_archived: true })
+        .eq("id", id);
+      await refreshData();
+      setModalOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AppShell>
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+            Accounts
+          </h1>
+          <p className="text-xs sm:text-sm text-muted">
+            Multi-currency wallets, cards &amp; assets
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openNew}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-3.5 py-2.5 transition shadow-sm cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Add Account</span>
+        </button>
+      </div>
+
+      {/* Net Worth Summary Banner */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <p className="text-xs font-medium text-muted mb-1">Total Net Worth</p>
+          <p className="text-2xl font-bold tabular-nums">
+            {formatMoney(netWorth, baseCurrency)}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <p className="text-xs font-medium text-muted mb-1">Total Assets</p>
+          <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {formatMoney(totals.assets, baseCurrency)}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
+          <p className="text-xs font-medium text-muted mb-1">
+            Total Liabilities
+          </p>
+          <p className="text-2xl font-bold tabular-nums text-rose-500">
+            {formatMoney(totals.liabilities, baseCurrency)}
+          </p>
+        </div>
+      </div>
+
+      {/* Grouped Accounts */}
+      {grouped.length === 0 ? (
+        <div className="rounded-2xl bg-card border border-card-border p-12 text-center">
+          <p className="text-sm text-muted mb-4">
+            You haven&apos;t added any accounts yet.
+          </p>
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium px-4 py-2.5 transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Create Your First Account
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {grouped.map((group) => (
+            <section key={group.title}>
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
+                {group.title}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                {group.items.map((acc) => {
+                  const Icon = getAccountTypeIcon(acc.type);
+                  const usedCredit =
+                    acc.type === "credit" && acc.credit_limit
+                      ? Math.max(0, -acc.current_balance)
+                      : 0;
+                  const creditPct =
+                    acc.credit_limit && acc.credit_limit > 0
+                      ? Math.min(100, (usedCredit / acc.credit_limit) * 100)
+                      : 0;
+
+                  return (
+                    <div
+                      key={acc.id}
+                      onClick={() => openEdit(acc)}
+                      className="group rounded-2xl bg-card border border-card-border hover:border-emerald-500/40 p-4 sm:p-5 transition cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between mb-4">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="h-10 w-10 rounded-xl flex items-center justify-center text-white shadow-sm"
+                            style={{ backgroundColor: acc.color || "#0f172a" }}
+                          >
+                            <Icon className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-semibold">
+                              {acc.name}
+                            </h3>
+                            <p className="text-xs text-muted">
+                              {ACCOUNT_TYPE_LABELS[acc.type] || acc.type} ·{" "}
+                              {acc.currency}
+                            </p>
+                          </div>
+                        </div>
+                        <Pencil className="h-3.5 w-3.5 text-muted opacity-0 group-hover:opacity-100 transition" />
+                      </div>
+
+                      <p
+                        className={`text-xl font-bold tabular-nums ${
+                          acc.current_balance < 0
+                            ? "text-rose-500"
+                            : "text-foreground"
+                        }`}
+                      >
+                        {formatMoney(acc.current_balance, acc.currency)}
+                      </p>
+                      {acc.currency !== baseCurrency && (
+                        <p className="text-xs text-muted tabular-nums mt-0.5">
+                          ≈ {formatMoney(acc.base_balance, baseCurrency)}
+                        </p>
+                      )}
+
+                      {acc.type === "credit" && acc.credit_limit && (
+                        <div className="mt-3 pt-3 border-t border-card-border">
+                          <div className="flex justify-between text-[11px] text-muted mb-1">
+                            <span>Credit used</span>
+                            <span className="tabular-nums">
+                              {Math.round(creditPct)}% of{" "}
+                              {formatMoney(acc.credit_limit, acc.currency)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-muted-bg overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                creditPct > 80
+                                  ? "bg-rose-500"
+                                  : creditPct > 50
+                                  ? "bg-amber-500"
+                                  : "bg-emerald-500"
+                              }`}
+                              style={{ width: `${creditPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* Add / Edit Account Modal */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4"
+          onClick={() => setModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-card border border-card-border p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-5">
+              <h2 className="text-base font-semibold">
+                {editing ? "Edit Account" : "New Account"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-2 rounded-xl text-muted hover:bg-muted-bg cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">
+                  Account Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. KBank Savings, Chase Visa"
+                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">
+                    Type
+                  </label>
+                  <select
+                    value={type}
+                    onChange={(e) => setType(e.target.value as AccountType)}
+                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  >
+                    <option value="bank">Bank Account</option>
+                    <option value="cash">Cash Wallet</option>
+                    <option value="credit">Credit Card</option>
+                    <option value="investment">Investment</option>
+                    <option value="asset">Asset</option>
+                    <option value="liability">Liability</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">
+                    Currency
+                  </label>
+                  <select
+                    value={currency}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} ({c.symbol})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted mb-1">
+                    Initial Balance
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={initialBalance}
+                    onChange={(e) => setInitialBalance(e.target.value)}
+                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                  />
+                </div>
+                {type === "credit" && (
+                  <div>
+                    <label className="block text-xs font-medium text-muted mb-1">
+                      Credit Limit
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={creditLimit}
+                      onChange={(e) => setCreditLimit(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted mb-2">
+                  Accent Color
+                </label>
+                <div className="flex items-center gap-2">
+                  {ACCOUNT_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      className={`h-7 w-7 rounded-full transition cursor-pointer ${
+                        color === c ? "ring-2 ring-offset-2 ring-emerald-500" : ""
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                {editing && (
+                  <button
+                    type="button"
+                    onClick={() => handleArchive(editing.id)}
+                    disabled={saving}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 px-3.5 py-2.5 text-sm font-medium transition cursor-pointer"
+                  >
+                    <Archive className="h-4 w-4" />
+                    Archive
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 text-sm transition cursor-pointer"
+                >
+                  {saving
+                    ? "Saving..."
+                    : editing
+                    ? "Save Changes"
+                    : "Create Account"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

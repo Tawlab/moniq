@@ -1,0 +1,184 @@
+"use client";
+
+import { useState } from "react";
+import { getSupabase } from "@/lib/supabase";
+import { CURRENCIES } from "@/lib/currency";
+import type { AccountType } from "@/lib/types";
+import { useMoniq } from "@/context/MoniqContext";
+import { ArrowRight, Check, Sparkles, Wallet } from "lucide-react";
+
+export function OnboardingModal() {
+  const { user, profile, accounts, loading, refreshData } = useMoniq();
+  const supabase = getSupabase();
+
+  const [step, setStep] = useState<1 | 2>(1);
+  const [baseCurrency, setBaseCurrency] = useState(
+    profile?.base_currency || "THB"
+  );
+  const [accountName, setAccountName] = useState("Main Bank");
+  const [accountType, setAccountType] = useState<AccountType>("bank");
+  const [initialBalance, setInitialBalance] = useState("0");
+  const [saving, setSaving] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+
+  if (loading || !user || accounts.length > 0 || dismissed) return null;
+
+  const handleComplete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await supabase
+        .from("profiles")
+        .upsert({ id: user.id, base_currency: baseCurrency });
+
+      await supabase.from("accounts").insert({
+        user_id: user.id,
+        name: accountName.trim() || "Main Account",
+        type: accountType,
+        currency: baseCurrency,
+        initial_balance: Number(initialBalance) || 0,
+        color: "#10b981",
+      });
+
+      await refreshData();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+      <div className="w-full max-w-md rounded-2xl bg-card border border-card-border p-6 shadow-2xl">
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+              {step === 1 ? (
+                <Sparkles className="h-5 w-5" />
+              ) : (
+                <Wallet className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <h2 className="text-base font-semibold">
+                {step === 1 ? "Welcome to Moniq" : "Create your first account"}
+              </h2>
+              <p className="text-xs text-muted">Step {step} of 2</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissed(true)}
+            className="text-xs text-muted hover:text-foreground cursor-pointer"
+          >
+            Skip
+          </button>
+        </div>
+
+        {step === 1 ? (
+          <div className="space-y-4">
+            <p className="text-sm text-muted">
+              Choose your primary currency for net worth &amp; analytics reports.
+              You can still add accounts in any currency.
+            </p>
+            <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
+              {CURRENCIES.map((c) => (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => setBaseCurrency(c.code)}
+                  className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                    baseCurrency === c.code
+                      ? "border-emerald-500 bg-emerald-500/10 text-foreground"
+                      : "border-card-border hover:bg-muted-bg"
+                  }`}
+                >
+                  <div>
+                    <div className="text-sm font-semibold">
+                      {c.symbol} {c.code}
+                    </div>
+                    <div className="text-[11px] text-muted">{c.name}</div>
+                  </div>
+                  {baseCurrency === c.code && (
+                    <Check className="h-4 w-4 text-emerald-500" />
+                  )}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 text-sm transition cursor-pointer"
+            >
+              Continue <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleComplete} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1.5">
+                Account Name
+              </label>
+              <input
+                type="text"
+                required
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                placeholder="e.g. Kasikorn Bank, Cash Wallet"
+                className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1.5">
+                  Type
+                </label>
+                <select
+                  value={accountType}
+                  onChange={(e) =>
+                    setAccountType(e.target.value as AccountType)
+                  }
+                  className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+                >
+                  <option value="bank">Bank Account</option>
+                  <option value="cash">Cash Wallet</option>
+                  <option value="credit">Credit Card</option>
+                  <option value="investment">Investment</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1.5">
+                  Current Balance ({baseCurrency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={initialBalance}
+                  onChange={(e) => setInitialBalance(e.target.value)}
+                  className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2.5 text-sm tabular-nums outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="flex-1 rounded-xl border border-card-border py-2.5 text-sm font-medium hover:bg-muted-bg transition cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-[2] rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 text-sm transition cursor-pointer"
+              >
+                {saving ? "Creating..." : "Start Tracking"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
