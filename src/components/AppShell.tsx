@@ -7,6 +7,8 @@ import {
   ArrowLeftRight,
   BarChart3,
   CalendarClock,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   LogOut,
   PanelLeftClose,
@@ -15,6 +17,7 @@ import {
   Plus,
   Settings,
   Sparkles,
+  Target,
   Wallet,
 } from "lucide-react";
 import { useMoniq } from "@/context/MoniqContext";
@@ -27,8 +30,16 @@ import { OnboardingModal } from "@/components/OnboardingModal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, profile, dueAlerts, loading, signOut, openQuickAdd } =
-    useMoniq();
+  const {
+    user,
+    profile,
+    dueAlerts,
+    privacyMode,
+    togglePrivacyMode,
+    loading,
+    signOut,
+    openQuickAdd,
+  } = useMoniq();
   const { t } = useLanguage();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -69,6 +80,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       label: t("navRecurring"),
       icon: CalendarClock,
       badge: dueAlerts.length,
+    },
+    {
+      href: "/goals",
+      label: t("navGoals"),
+      icon: Target,
+      badge: 0,
     },
     {
       href: "/analytics",
@@ -186,6 +203,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <div className={`flex items-center ${collapsed ? "flex-col gap-2" : "gap-1.5"}`}>
             <NotificationBell align="left" />
+            <button
+              type="button"
+              onClick={togglePrivacyMode}
+              title={privacyMode ? t("showBalances") : t("hideBalances")}
+              aria-label={privacyMode ? t("showBalances") : t("hideBalances")}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-90 cursor-pointer ${
+                privacyMode
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+                  : "border-card-border bg-card hover:bg-muted-bg text-foreground"
+              }`}
+            >
+              {privacyMode ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
             <ThemeToggle />
           </div>
           {!collapsed && <LanguageToggle compact />}
@@ -280,6 +314,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <div className="flex items-center gap-1.5">
             <NotificationBell align="right" />
+            <button
+              type="button"
+              onClick={togglePrivacyMode}
+              title={privacyMode ? t("showBalances") : t("hideBalances")}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition cursor-pointer ${
+                privacyMode
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+                  : "border-card-border bg-card text-foreground"
+              }`}
+            >
+              {privacyMode ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
             <ThemeToggle />
             <LanguageToggle compact />
             <Link

@@ -100,3 +100,22 @@ export interface RecurringBill {
   is_active: boolean;
   created_at: string;
 }
+
+export interface Goal {
+  id: string;
+  user_id: string;
+  name: string;
+  target_amount: number;
+  current_amount: number;
+  currency: string;
+  deadline: string | null;
+  created_at: string;
+}
+
+export interface TransactionSplit {
+  id: string;
+  transaction_id: string;
+  category_id: string | null;
+  amount: number;
+  note: string | null;
+}

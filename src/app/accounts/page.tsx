@@ -36,7 +36,8 @@ const BANK_PRESETS: {
 ];
 
 export default function AccountsPage() {
-  const { user, accounts, netWorth, baseCurrency, refreshData } = useMoniq();
+  const { user, accounts, netWorth, baseCurrency, privacyMode, refreshData } =
+    useMoniq();
   const { t } = useLanguage();
   const supabase = getSupabase();
 
@@ -216,7 +217,7 @@ export default function AccountsPage() {
             {t("totalNetWorth")}
           </p>
           <p className="text-2xl font-bold tabular-nums">
-            {formatMoney(netWorth, baseCurrency)}
+            {formatMoney(netWorth, baseCurrency, { masked: privacyMode })}
           </p>
         </div>
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
@@ -224,7 +225,7 @@ export default function AccountsPage() {
             {t("totalAssets")}
           </p>
           <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {formatMoney(totals.assets, baseCurrency)}
+            {formatMoney(totals.assets, baseCurrency, { masked: privacyMode })}
           </p>
         </div>
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5">
@@ -232,7 +233,9 @@ export default function AccountsPage() {
             {t("totalLiabilities")}
           </p>
           <p className="text-2xl font-bold tabular-nums text-rose-500">
-            {formatMoney(totals.liabilities, baseCurrency)}
+            {formatMoney(totals.liabilities, baseCurrency, {
+              masked: privacyMode,
+            })}
           </p>
         </div>
       </div>
@@ -310,7 +313,9 @@ export default function AccountsPage() {
                             : "text-foreground"
                         }`}
                       >
-                        {formatMoney(acc.current_balance, acc.currency)}
+                        {formatMoney(acc.current_balance, acc.currency, {
+                          masked: privacyMode,
+                        })}
                       </p>
                       {acc.currency !== baseCurrency && (
                         <p className="text-xs text-muted tabular-nums mt-0.5">

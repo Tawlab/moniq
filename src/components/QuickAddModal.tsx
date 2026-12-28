@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Mic, MicOff, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Mic, MicOff, Plus, Split, Trash2, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
 import { getApproxRate, getCurrencyInfo } from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
@@ -9,6 +9,13 @@ import { parseVoiceTranscript } from "@/lib/voiceParser";
 import type { TransactionType } from "@/lib/types";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { useToast } from "@/context/ToastContext";
+
+interface SplitDraft {
+  category_id: string;
+  amount: string;
+  note: string;
+}
 
 interface SpeechRecognitionEventLike {
   results: {
@@ -45,6 +52,7 @@ export function QuickAddModal() {
     setLastAccountId,
   } = useMoniq();
   const { locale, t } = useLanguage();
+  const { showToast } = useToast();
 
   const supabase = getSupabase();
   const amountRef = useRef<HTMLInputElement>(null);
@@ -68,6 +76,8 @@ export function QuickAddModal() {
   const [note, setNote] = useState("");
   const [tagsInput, setTagsInput] = useState("");
   const [showMore, setShowMore] = useState(false);
+  const [splitMode, setSplitMode] = useState(false);
+  const [splits, setSplits] = useState<SplitDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,6 +131,24 @@ export function QuickAddModal() {
             (editingTransaction.tags && editingTransaction.tags.length > 0)
         )
       );
+      setSplitMode(false);
+      setSplits([]);
+      supabase
+        .from("transaction_splits")
+        .select("*")
+        .eq("transaction_id", editingTransaction.id)
+        .then(({ data }) => {
+          if (data && data.length > 0) {
+            setSplitMode(true);
+            setSplits(
+              data.map((s) => ({
+                category_id: s.category_id || "",
+                amount: String(s.amount),
+                note: s.note || "",
+              }))
+            );
+          }
+        });
     } else {
       setType("expense");
       setAmount("");
@@ -137,6 +165,8 @@ export function QuickAddModal() {
       setTagsInput("");
       setToAmount("");
       setShowMore(false);
+      setSplitMode(false);
+      setSplits([]);
       setTimeout(() => amountRef.current?.focus(), 60);
     }
   }, [quickAddOpen, editingTransaction, accounts, lastAccountId]);
@@ -281,6 +311,14 @@ export function QuickAddModal() {
       return;
     }
 
+    if (type !== "transfer" && splitMode) {
+      const splitSum = splits.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      if (splits.length < 2 || Math.abs(splitSum - numAmount) > 0.01) {
+        setError(t("splitMismatch"));
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const tags = tagsInput
@@ -288,11 +326,18 @@ export function QuickAddModal() {
         .map((tag) => tag.trim())
         .filter(Boolean);
 
+      const primaryCatId =
+        type === "transfer"
+          ? null
+          : splitMode
+          ? splits[0]?.category_id || null
+          : categoryId || null;
+
       const payload = {
         user_id: user.id,
         account_id: accountId,
         to_account_id: type === "transfer" ? toAccountId : null,
-        category_id: type === "transfer" ? null : categoryId || null,
+        category_id: primaryCatId,
         type,
         amount: numAmount,
         currency: selectedAccount?.currency || baseCurrency,
@@ -304,21 +349,48 @@ export function QuickAddModal() {
         tags,
       };
 
+      let savedTxId = editingTransaction?.id || "";
+
       if (editingTransaction) {
         const { error: updErr } = await supabase
           .from("transactions")
           .update(payload)
           .eq("id", editingTransaction.id);
         if (updErr) throw updErr;
+        await supabase
+          .from("transaction_splits")
+          .delete()
+          .eq("transaction_id", editingTransaction.id);
       } else {
-        const { error: insErr } = await supabase
+        const { data: inserted, error: insErr } = await supabase
           .from("transactions")
-          .insert(payload);
+          .insert(payload)
+          .select("id")
+          .single();
         if (insErr) throw insErr;
+        savedTxId = inserted.id;
         setLastAccountId(accountId);
       }
 
+      if (type !== "transfer" && splitMode && savedTxId && splits.length > 0) {
+        const splitRows = splits
+          .filter((s) => Number(s.amount) > 0)
+          .map((s) => ({
+            transaction_id: savedTxId,
+            category_id: s.category_id || null,
+            amount: Number(s.amount),
+            note: s.note.trim() || null,
+          }));
+        if (splitRows.length > 0) {
+          const { error: spErr } = await supabase
+            .from("transaction_splits")
+            .insert(splitRows);
+          if (spErr) throw spErr;
+        }
+      }
+
       await refreshData();
+      showToast({ message: t("toastSaved"), variant: "success" });
       closeQuickAdd();
     } catch (err) {
       const msg = (err as { message?: string })?.message || "Failed to save";
@@ -331,14 +403,27 @@ export function QuickAddModal() {
 
   const handleDelete = async () => {
     if (!editingTransaction) return;
+    const backup = { ...editingTransaction };
     setSaving(true);
     try {
-      await supabase
+      const { error: delErr } = await supabase
         .from("transactions")
         .delete()
         .eq("id", editingTransaction.id);
+      if (delErr) throw delErr;
       await refreshData();
       closeQuickAdd();
+      showToast({
+        message: t("toastDeleted"),
+        variant: "info",
+        undoLabel: t("undo"),
+        onUndo: async () => {
+          const { id: _ignoreId, created_at: _ignoreCreated, ...rest } = backup;
+          await supabase.from("transactions").insert(rest);
+          await refreshData();
+          showToast({ message: t("toastRestored"), variant: "success" });
+        },
+      });
     } finally {
       setSaving(false);
     }
@@ -587,40 +672,151 @@ export function QuickAddModal() {
             </div>
           )}
 
-          {/* Category Icon Grid */}
+          {/* Category Icon Grid OR Split Transaction Rows */}
           {type !== "transfer" && (
             <div>
-              <label className="block text-xs font-medium text-muted mb-2">
-                {t("category")}
-              </label>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto pr-0.5">
-                {filteredCategories.map((cat) => {
-                  const Icon = getIconComponent(cat.icon);
-                  const selected = categoryId === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setCategoryId(cat.id)}
-                      className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center transition cursor-pointer ${
-                        selected
-                          ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500"
-                          : "border-card-border hover:bg-muted-bg"
-                      }`}
-                    >
-                      <div
-                        className="h-8 w-8 rounded-lg flex items-center justify-center text-white"
-                        style={{ backgroundColor: cat.color || "#64748b" }}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <span className="text-[11px] font-medium leading-tight line-clamp-1">
-                        {cat.name}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-medium text-muted">
+                  {t("category")}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!splitMode) {
+                      const total = Number(amount) || 0;
+                      const half = total > 0 ? (total / 2).toFixed(2) : "";
+                      setSplits([
+                        {
+                          category_id: categoryId || filteredCategories[0]?.id || "",
+                          amount: half,
+                          note: "",
+                        },
+                        {
+                          category_id: filteredCategories[1]?.id || "",
+                          amount: half,
+                          note: "",
+                        },
+                      ]);
+                      setSplitMode(true);
+                    } else {
+                      setSplitMode(false);
+                      setSplits([]);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-lg transition cursor-pointer ${
+                    splitMode
+                      ? "bg-indigo-500/15 text-indigo-500"
+                      : "text-muted hover:text-foreground hover:bg-muted-bg"
+                  }`}
+                >
+                  <Split className="h-3 w-3" />
+                  {t("splitCategory")}
+                </button>
               </div>
+
+              {!splitMode ? (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto pr-0.5">
+                  {filteredCategories.map((cat) => {
+                    const Icon = getIconComponent(cat.icon);
+                    const selected = categoryId === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryId(cat.id)}
+                        className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-center transition cursor-pointer ${
+                          selected
+                            ? "border-emerald-500 bg-emerald-500/10 ring-1 ring-emerald-500"
+                            : "border-card-border hover:bg-muted-bg"
+                        }`}
+                      >
+                        <div
+                          className="h-8 w-8 rounded-lg flex items-center justify-center text-white"
+                          style={{ backgroundColor: cat.color || "#64748b" }}
+                        >
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <span className="text-[11px] font-medium leading-tight line-clamp-1">
+                          {cat.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-2 rounded-xl border border-card-border bg-muted-bg/40 p-3">
+                  {splits.map((row, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <select
+                        value={row.category_id}
+                        onChange={(e) =>
+                          setSplits((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, category_id: e.target.value } : r
+                            )
+                          )
+                        }
+                        className="flex-1 rounded-lg border border-card-border bg-background px-2.5 py-1.5 text-xs outline-none"
+                      >
+                        <option value="">{t("selectCategory")}</option>
+                        {filteredCategories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={row.amount}
+                        onChange={(e) =>
+                          setSplits((prev) =>
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, amount: e.target.value } : r
+                            )
+                          )
+                        }
+                        placeholder="0.00"
+                        className="w-24 rounded-lg border border-card-border bg-background px-2.5 py-1.5 text-xs text-right tabular-nums outline-none"
+                      />
+                      {splits.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSplits((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1 text-muted hover:text-rose-500 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between pt-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSplits((prev) => [
+                          ...prev,
+                          { category_id: "", amount: "", note: "" },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" />
+                      {t("addSplitRow")}
+                    </button>
+                    <span className="text-muted tabular-nums">
+                      {t("splitRemaining")}:{" "}
+                      {(
+                        (Number(amount) || 0) -
+                        splits.reduce((s, r) => s + (Number(r.amount) || 0), 0)
+                      ).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

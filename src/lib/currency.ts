@@ -18,22 +18,79 @@ export const CURRENCIES: CurrencyInfo[] = [
   { code: "HKD", name: "Hong Kong Dollar", symbol: "HK$", rateToUSD: 7.78 },
 ];
 
-export function getCurrencyInfo(code: string): CurrencyInfo {
-  return (
-    CURRENCIES.find((c) => c.code === code) ?? {
-      code,
-      name: code,
-      symbol: code,
-      rateToUSD: 1,
+const FX_CACHE_KEY = "moniq_fx_rates_v1";
+const FX_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+let liveRatesMap: Record<string, number> | null = null;
+
+/**
+ * Loads live exchange rates (USD base) from free Open Exchange Rate API,
+ * cached in localStorage for 6 hours. Falls back gracefully if offline.
+ */
+export async function fetchLiveRates(): Promise<Record<string, number> | null> {
+  try {
+    const cachedRaw = localStorage.getItem(FX_CACHE_KEY);
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw) as {
+        ts: number;
+        rates: Record<string, number>;
+      };
+      if (Date.now() - parsed.ts < FX_TTL_MS && parsed.rates) {
+        liveRatesMap = parsed.rates;
+        return liveRatesMap;
+      }
     }
-  );
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD");
+    if (!res.ok) return liveRatesMap;
+    const json = (await res.json()) as {
+      result?: string;
+      rates?: Record<string, number>;
+    };
+    if (json.result === "success" && json.rates) {
+      liveRatesMap = json.rates;
+      try {
+        localStorage.setItem(
+          FX_CACHE_KEY,
+          JSON.stringify({ ts: Date.now(), rates: json.rates })
+        );
+      } catch {
+        // ignore
+      }
+      return liveRatesMap;
+    }
+  } catch {
+    // offline fallback
+  }
+  return liveRatesMap;
+}
+
+export function getCurrencyInfo(code: string): CurrencyInfo {
+  const found = CURRENCIES.find((c) => c.code === code);
+  const liveRate = liveRatesMap?.[code];
+  if (found) {
+    return liveRate ? { ...found, rateToUSD: liveRate } : found;
+  }
+  return {
+    code,
+    name: code,
+    symbol: code,
+    rateToUSD: liveRate || 1,
+  };
 }
 
 /**
- * Approximate conversion rate from `fromCurrency` to `toCurrency`.
- * Users can override this rate per transaction.
+ * Conversion rate from `fromCurrency` to `toCurrency` using live FX rates
+ * when available, falling back to built-in approximate rates.
  */
-export function getApproxRate(fromCurrency: string, toCurrency: string): number {
+export function getApproxRate(
+  fromCurrency: string,
+  toCurrency: string
+): number {
   if (fromCurrency === toCurrency) return 1;
   const from = getCurrencyInfo(fromCurrency);
   const to = getCurrencyInfo(toCurrency);
@@ -44,8 +101,10 @@ export function getApproxRate(fromCurrency: string, toCurrency: string): number 
 export function formatMoney(
   amount: number,
   currency: string = "THB",
-  options?: { compact?: boolean; showSign?: boolean }
+  options?: { compact?: boolean; showSign?: boolean; masked?: boolean }
 ): string {
+  if (options?.masked) return "••••";
+
   const abs = Math.abs(amount);
   const isZeroDecimal = currency === "JPY" || currency === "KRW";
 

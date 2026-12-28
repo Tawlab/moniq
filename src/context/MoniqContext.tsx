@@ -11,13 +11,14 @@ import React, {
 import type { User } from "@supabase/supabase-js";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
-import { getApproxRate } from "@/lib/currency";
+import { fetchLiveRates, getApproxRate } from "@/lib/currency";
 import { computeNextDueDate, getBillStatus, type BillStatus } from "@/lib/recurring";
 import type {
   Account,
   AccountWithBalance,
   Budget,
   Category,
+  Goal,
   Profile,
   RecurringBill,
   Transaction,
@@ -37,10 +38,13 @@ interface MoniqContextValue {
   transactions: Transaction[];
   budgets: Budget[];
   recurringBills: RecurringBill[];
+  goals: Goal[];
   dueAlerts: DueBillAlert[];
   payRecurringBill: (bill: RecurringBill) => Promise<void>;
   netWorth: number;
   baseCurrency: string;
+  privacyMode: boolean;
+  togglePrivacyMode: () => void;
   loading: boolean;
   refreshData: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -69,10 +73,35 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [todayIso, setTodayIso] = useState("");
+  const [fxVersion, setFxVersion] = useState(0);
+  const [privacyMode, setPrivacyMode] = useState(false);
 
   useEffect(() => {
     setTodayIso(new Date().toISOString().slice(0, 10));
+    try {
+      if (localStorage.getItem("moniq_privacy") === "1") {
+        setPrivacyMode(true);
+      }
+    } catch {
+      // ignore
+    }
+    fetchLiveRates().then((rates) => {
+      if (rates) setFxVersion((v) => v + 1);
+    });
+  }, []);
+
+  const togglePrivacyMode = useCallback(() => {
+    setPrivacyMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("moniq_privacy", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   }, []);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -102,37 +131,43 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     async (uid: string) => {
       setDataLoading(true);
       try {
-        const [profRes, accRes, catRes, txRes, budRes, recRes] = await Promise.all([
-          supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
-          supabase
-            .from("accounts")
-            .select("*")
-            .eq("user_id", uid)
-            .eq("is_archived", false)
-            .order("created_at", { ascending: true }),
-          supabase
-            .from("categories")
-            .select("*")
-            .eq("user_id", uid)
-            .order("name", { ascending: true }),
-          supabase
-            .from("transactions")
-            .select("*")
-            .eq("user_id", uid)
-            .order("date", { ascending: false })
-            .order("created_at", { ascending: false })
-            .limit(1000),
-          supabase
-            .from("budgets")
-            .select("*")
-            .eq("user_id", uid)
-            .order("created_at", { ascending: true }),
-          supabase
-            .from("recurring_bills")
-            .select("*")
-            .eq("user_id", uid)
-            .order("next_due_date", { ascending: true }),
-        ]);
+        const [profRes, accRes, catRes, txRes, budRes, recRes, goalRes] =
+          await Promise.all([
+            supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
+            supabase
+              .from("accounts")
+              .select("*")
+              .eq("user_id", uid)
+              .eq("is_archived", false)
+              .order("created_at", { ascending: true }),
+            supabase
+              .from("categories")
+              .select("*")
+              .eq("user_id", uid)
+              .order("name", { ascending: true }),
+            supabase
+              .from("transactions")
+              .select("*")
+              .eq("user_id", uid)
+              .order("date", { ascending: false })
+              .order("created_at", { ascending: false })
+              .limit(1000),
+            supabase
+              .from("budgets")
+              .select("*")
+              .eq("user_id", uid)
+              .order("created_at", { ascending: true }),
+            supabase
+              .from("recurring_bills")
+              .select("*")
+              .eq("user_id", uid)
+              .order("next_due_date", { ascending: true }),
+            supabase
+              .from("goals")
+              .select("*")
+              .eq("user_id", uid)
+              .order("created_at", { ascending: true }),
+          ]);
 
         if (profRes.data) setProfile(profRes.data as Profile);
         if (accRes.data) setRawAccounts(accRes.data as Account[]);
@@ -140,6 +175,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         if (txRes.data) setTransactions(txRes.data as Transaction[]);
         if (budRes.data) setBudgets(budRes.data as Budget[]);
         if (recRes.data) setRecurringBills(recRes.data as RecurringBill[]);
+        if (goalRes.data) setGoals(goalRes.data as Goal[]);
       } finally {
         setDataLoading(false);
       }
@@ -228,6 +264,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
           setTransactions([]);
           setBudgets([]);
           setRecurringBills([]);
+          setGoals([]);
         }
       }
     );
@@ -240,7 +277,9 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!authReady) return;
-    if (!user && pathname !== "/login") {
+    const isPublicAuthRoute =
+      pathname === "/login" || pathname === "/reset-password";
+    if (!user && !isPublicAuthRoute) {
       router.replace("/login");
     } else if (user && pathname === "/login") {
       router.replace("/");
@@ -304,7 +343,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         base_balance: current * rate,
       };
     });
-  }, [rawAccounts, transactions, baseCurrency]);
+  }, [rawAccounts, transactions, baseCurrency, fxVersion]);
 
   const netWorth = useMemo(
     () => accounts.reduce((sum, acc) => sum + acc.base_balance, 0),
@@ -388,10 +427,13 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       transactions,
       budgets,
       recurringBills,
+      goals,
       dueAlerts,
       payRecurringBill,
       netWorth,
       baseCurrency,
+      privacyMode,
+      togglePrivacyMode,
       loading: !authReady || dataLoading,
       refreshData,
       signOut,
@@ -410,10 +452,13 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       transactions,
       budgets,
       recurringBills,
+      goals,
       dueAlerts,
       payRecurringBill,
       netWorth,
       baseCurrency,
+      privacyMode,
+      togglePrivacyMode,
       authReady,
       dataLoading,
       refreshData,

@@ -37,6 +37,7 @@ export default function DashboardPage() {
     dueAlerts,
     netWorth,
     baseCurrency,
+    privacyMode,
     openQuickAdd,
   } = useMoniq();
   const { locale, t } = useLanguage();
@@ -225,7 +226,7 @@ export default function DashboardPage() {
             <Wallet className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight">
-            {formatMoney(netWorth, baseCurrency)}
+            {formatMoney(netWorth, baseCurrency, { masked: privacyMode })}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">
             {t("acrossAccounts")} {accounts.length} {t("accountsUnit")}
@@ -240,7 +241,9 @@ export default function DashboardPage() {
             </span>
           </div>
           <p className="text-lg sm:text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {formatMoney(monthlyStats.income, baseCurrency)}
+            {formatMoney(monthlyStats.income, baseCurrency, {
+              masked: privacyMode,
+            })}
           </p>
           <p className="text-[11px] text-muted mt-1">{t("thisMonth")}</p>
         </div>
@@ -253,7 +256,9 @@ export default function DashboardPage() {
             </span>
           </div>
           <p className="text-lg sm:text-2xl font-bold tabular-nums text-rose-500">
-            {formatMoney(monthlyStats.expense, baseCurrency)}
+            {formatMoney(monthlyStats.expense, baseCurrency, {
+              masked: privacyMode,
+            })}
           </p>
           <p className="text-[11px] text-muted mt-1">{t("thisMonth")}</p>
         </div>
@@ -270,7 +275,10 @@ export default function DashboardPage() {
               monthlyStats.net >= 0 ? "text-foreground" : "text-rose-500"
             }`}
           >
-            {formatMoney(monthlyStats.net, baseCurrency, { showSign: true })}
+            {formatMoney(monthlyStats.net, baseCurrency, {
+              showSign: true,
+              masked: privacyMode,
+            })}
           </p>
           <p className="text-[11px] text-muted mt-1">
             {t("savingsRate")}:{" "}
@@ -519,7 +527,9 @@ export default function DashboardPage() {
                     </div>
                     <div className="text-right shrink-0 ml-2">
                       <p className="text-sm font-semibold tabular-nums">
-                        {formatMoney(acc.current_balance, acc.currency)}
+                        {formatMoney(acc.current_balance, acc.currency, {
+                          masked: privacyMode,
+                        })}
                       </p>
                       {acc.currency !== baseCurrency && (
                         <p className="text-[10px] text-muted tabular-nums">
