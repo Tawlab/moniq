@@ -33,6 +33,10 @@ const INCOME_KEYWORDS = [
   "earned",
 ];
 
+// "โอน" here says how something was paid, not that money moved between accounts
+const PAID_BY_TRANSFER =
+  /(?:แบบ|ด้วย|โดย|ผ่าน)\s*(?:การ)?\s*โอน(?:เงิน)?|โอนจ่าย|จ่าย(?:เป็น)?โอน|(?:paid?|by)\s+(?:by\s+)?(?:bank\s+)?transfer/gi;
+
 const TRANSFER_KEYWORDS = ["โอนเงิน", "โอนไป", "โอนเข้า", "โอนจาก", "โอน", "transfer"];
 
 const ACCOUNT_ALIAS_GROUPS: string[][] = [
@@ -208,7 +212,7 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   ],
 };
 
-function stripAccountAndCardNumbers(
+export function stripAccountAndCardNumbers(
   text: string,
   accounts: AccountWithBalance[]
 ): string {
@@ -312,7 +316,7 @@ function extractDate(text: string): string {
  * Find all accounts mentioned in the spoken text, ordered by position in text.
  * Supports exact account names, partial words, account types, and Thai/EN bank aliases.
  */
-function matchAccountsInOrder(
+export function matchAccountsInOrder(
   lowerText: string,
   accounts: AccountWithBalance[]
 ): string[] {
@@ -389,11 +393,8 @@ function extractPayee(
   accounts: AccountWithBalance[]
 ): string | null {
   // 1. Known merchant/brand match
-  for (const merchant of KNOWN_MERCHANTS) {
-    if (merchant.keywords.some((kw) => lowerText.includes(kw))) {
-      return merchant.display;
-    }
-  }
+  const merchant = findMerchant(lowerText);
+  if (merchant) return merchant;
 
   // 2. Preposition patterns in Thai & English (e.g., "ที่ร้านป้าแดง", "ให้คุณเอ", "จากบริษัท", "at Tesco")
   const patterns = [
@@ -422,6 +423,32 @@ function extractPayee(
   return null;
 }
 
+export function matchCategory(
+  lowerText: string,
+  categories: Category[],
+  type: "income" | "expense"
+): string | null {
+  const eligible = categories.filter((c) => c.type === type);
+  const byName = eligible.find((c) => lowerText.includes(c.name.toLowerCase()));
+  if (byName) return byName.id;
+
+  for (const [groupKey, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    if (!keywords.some((kw) => lowerText.includes(kw))) continue;
+    const matched = eligible.find((c) =>
+      c.name.toLowerCase().includes(groupKey)
+    );
+    if (matched) return matched.id;
+  }
+  return null;
+}
+
+export function findMerchant(lowerText: string): string | null {
+  return (
+    KNOWN_MERCHANTS.find((m) => m.keywords.some((kw) => lowerText.includes(kw)))
+      ?.display ?? null
+  );
+}
+
 export function parseVoiceTranscript(
   transcript: string,
   accounts: AccountWithBalance[],
@@ -432,7 +459,8 @@ export function parseVoiceTranscript(
 
   // 1. Detect transaction type
   let type: TransactionType = "expense";
-  if (TRANSFER_KEYWORDS.some((kw) => lower.includes(kw))) {
+  const withoutMethod = lower.replace(PAID_BY_TRANSFER, " ");
+  if (TRANSFER_KEYWORDS.some((kw) => withoutMethod.includes(kw))) {
     type = "transfer";
   } else if (INCOME_KEYWORDS.some((kw) => lower.includes(kw))) {
     type = "income";
@@ -455,31 +483,8 @@ export function parseVoiceTranscript(
     type === "transfer" ? null : extractPayee(text, lower, accounts);
 
   // 5. Match category (only for income/expense)
-  let categoryId: string | null = null;
-  if (type !== "transfer") {
-    const eligible = categories.filter((c) => c.type === type);
-
-    for (const cat of eligible) {
-      if (lower.includes(cat.name.toLowerCase())) {
-        categoryId = cat.id;
-        break;
-      }
-    }
-
-    if (!categoryId) {
-      for (const [groupKey, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-        if (keywords.some((kw) => lower.includes(kw))) {
-          const matched = eligible.find((c) =>
-            c.name.toLowerCase().includes(groupKey)
-          );
-          if (matched) {
-            categoryId = matched.id;
-            break;
-          }
-        }
-      }
-    }
-  }
+  const categoryId =
+    type === "transfer" ? null : matchCategory(lower, categories, type);
 
   return {
     type,
