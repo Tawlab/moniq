@@ -6,13 +6,37 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { User } from "@supabase/supabase-js";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
-import { fetchLiveRates, getApproxRate } from "@/lib/currency";
-import { computeNextDueDate, getBillStatus, type BillStatus } from "@/lib/recurring";
+import {
+  fetchLiveRates,
+  formatMoney,
+  getApproxRate,
+  type LiveRates,
+} from "@/lib/currency";
+import { useStoredValue, useTodayIso, writeStored } from "@/lib/browserState";
+import { getTodayIso } from "@/lib/date";
+import { fetchAllRows, payBill } from "@/lib/db";
+import { errorMessage } from "@/lib/errors";
+import {
+  computeBalances,
+  groupSplits,
+  toBaseAmount,
+  type GetRate,
+  type SplitsByTx,
+} from "@/lib/ledger";
+import {
+  buildBillPayment,
+  computeNextDueDate,
+  getBillStatus,
+  type BillStatus,
+} from "@/lib/recurring";
+import { useLanguage } from "@/context/LanguageContext";
+import { useToast } from "@/context/ToastContext";
 import type {
   Account,
   AccountWithBalance,
@@ -22,6 +46,7 @@ import type {
   Profile,
   RecurringBill,
   Transaction,
+  TransactionSplit,
 } from "@/lib/types";
 
 export interface DueBillAlert {
@@ -36,11 +61,19 @@ interface MoniqContextValue {
   accounts: AccountWithBalance[];
   categories: Category[];
   transactions: Transaction[];
+  splitsByTx: SplitsByTx;
   budgets: Budget[];
   recurringBills: RecurringBill[];
   goals: Goal[];
   dueAlerts: DueBillAlert[];
+  /** Reports failures itself, in a toast. */
   payRecurringBill: (bill: RecurringBill) => Promise<void>;
+  /** Exchange rate using live rates when they are loaded. */
+  getRate: GetRate;
+  /** A transaction's amount in the current base currency. */
+  toBase: (tx: Transaction) => number;
+  /** formatMoney that hides amounts while privacy mode is on. */
+  money: typeof formatMoney;
   netWorth: number;
   baseCurrency: string;
   privacyMode: boolean;
@@ -56,6 +89,28 @@ interface MoniqContextValue {
   setLastAccountId: (id: string) => void;
 }
 
+interface UserData {
+  profile: Profile | null;
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  splits: TransactionSplit[];
+  budgets: Budget[];
+  recurringBills: RecurringBill[];
+  goals: Goal[];
+}
+
+const EMPTY_DATA: UserData = {
+  profile: null,
+  accounts: [],
+  categories: [],
+  transactions: [],
+  splits: [],
+  budgets: [],
+  recurringBills: [],
+  goals: [],
+};
+
 const MoniqContext = createContext<MoniqContextValue | null>(null);
 
 export function MoniqProvider({ children }: { children: React.ReactNode }) {
@@ -65,123 +120,141 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [dataLoading, setDataLoading] = useState(false);
+  const { t } = useLanguage();
+  const { showToast } = useToast();
 
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [rawAccounts, setRawAccounts] = useState<Account[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [budgets, setBudgets] = useState<Budget[]>([]);
-  const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [todayIso, setTodayIso] = useState("");
-  const [fxVersion, setFxVersion] = useState(0);
-  const [privacyMode, setPrivacyMode] = useState(false);
+  const [data, setData] = useState<UserData>(EMPTY_DATA);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
+  const [liveRates, setLiveRates] = useState<LiveRates | null>(null);
+  const { profile, categories, transactions, budgets, recurringBills, goals } =
+    data;
+
+  const todayIso = useTodayIso();
+  const privacyMode = useStoredValue("moniq_privacy") === "1";
+  const lastAccountId = useStoredValue("moniq_last_account_id");
 
   useEffect(() => {
-    setTodayIso(new Date().toISOString().slice(0, 10));
-    try {
-      if (localStorage.getItem("moniq_privacy") === "1") {
-        setPrivacyMode(true);
-      }
-    } catch {
-      // ignore
-    }
-    fetchLiveRates().then((rates) => {
-      if (rates) setFxVersion((v) => v + 1);
-    });
+    fetchLiveRates().then(setLiveRates);
   }, []);
 
   const togglePrivacyMode = useCallback(() => {
-    setPrivacyMode((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("moniq_privacy", next ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    writeStored("moniq_privacy", privacyMode ? "0" : "1");
+  }, [privacyMode]);
+
+  const setLastAccountId = useCallback((id: string) => {
+    writeStored("moniq_last_account_id", id);
   }, []);
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
-  const [lastAccountId, setLastAccountIdState] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("moniq_last_account_id");
-      if (saved) setLastAccountIdState(saved);
-    } catch {
-      // ignore storage errors
+  const currentUserId = useRef<string | null>(null);
+  const latestFetch = useRef(0);
+
+  const applyUser = useCallback((next: User | null) => {
+    const nextId = next?.id ?? null;
+    if (nextId !== currentUserId.current) {
+      currentUserId.current = nextId;
+      setData(EMPTY_DATA);
+      setLoadedUserId(null);
     }
+    setUser(next);
+    setAuthReady(true);
   }, []);
 
-  const setLastAccountId = useCallback((id: string) => {
-    setLastAccountIdState(id);
-    try {
-      localStorage.setItem("moniq_last_account_id", id);
-    } catch {
-      // ignore
-    }
-  }, []);
-
+  /** Loads everything, or changes nothing and throws if any part fails. */
   const fetchAll = useCallback(
     async (uid: string) => {
-      setDataLoading(true);
-      try {
-        const [profRes, accRes, catRes, txRes, budRes, recRes, goalRes] =
-          await Promise.all([
-            supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
-            supabase
-              .from("accounts")
-              .select("*")
-              .eq("user_id", uid)
-              .eq("is_archived", false)
-              .order("created_at", { ascending: true }),
-            supabase
-              .from("categories")
-              .select("*")
-              .eq("user_id", uid)
-              .order("name", { ascending: true }),
-            supabase
-              .from("transactions")
-              .select("*")
-              .eq("user_id", uid)
-              .order("date", { ascending: false })
-              .order("created_at", { ascending: false })
-              .limit(1000),
-            supabase
-              .from("budgets")
-              .select("*")
-              .eq("user_id", uid)
-              .order("created_at", { ascending: true }),
-            supabase
-              .from("recurring_bills")
-              .select("*")
-              .eq("user_id", uid)
-              .order("next_due_date", { ascending: true }),
-            supabase
-              .from("goals")
-              .select("*")
-              .eq("user_id", uid)
-              .order("created_at", { ascending: true }),
-          ]);
+      const fetchId = ++latestFetch.current;
+      const owned = <T,>(table: string, orderBy: string, ascending = true) =>
+        fetchAllRows<T>((from, to) =>
+          supabase
+            .from(table)
+            .select("*", { count: "exact" })
+            .eq("user_id", uid)
+            .order(orderBy, { ascending })
+            .order("created_at", { ascending })
+            .order("id")
+            .range(from, to)
+        );
 
-        if (profRes.data) setProfile(profRes.data as Profile);
-        if (accRes.data) setRawAccounts(accRes.data as Account[]);
-        if (catRes.data) setCategories(catRes.data as Category[]);
-        if (txRes.data) setTransactions(txRes.data as Transaction[]);
-        if (budRes.data) setBudgets(budRes.data as Budget[]);
-        if (recRes.data) setRecurringBills(recRes.data as RecurringBill[]);
-        if (goalRes.data) setGoals(goalRes.data as Goal[]);
-      } finally {
-        setDataLoading(false);
+      const [
+        profileRes,
+        accounts,
+        categories,
+        transactions,
+        splits,
+        budgets,
+        recurringBills,
+        goals,
+      ] = await Promise.all([
+        supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
+        owned<Account>("accounts", "created_at"),
+        owned<Category>("categories", "name"),
+        owned<Transaction>("transactions", "date", false),
+        // No user_id column: RLS limits this to the user's own transactions.
+        fetchAllRows<TransactionSplit>((from, to) =>
+          supabase
+            .from("transaction_splits")
+            .select("*", { count: "exact" })
+            .order("id")
+            .range(from, to)
+        ),
+        owned<Budget>("budgets", "created_at"),
+        owned<RecurringBill>("recurring_bills", "next_due_date"),
+        owned<Goal>("goals", "created_at"),
+      ]);
+      if (profileRes.error) throw profileRes.error;
+
+      // Ignore results overtaken by a newer load or a change of user.
+      if (fetchId !== latestFetch.current || uid !== currentUserId.current) {
+        return;
       }
+      setData({
+        profile: profileRes.data as Profile | null,
+        accounts: accounts.filter((a) => !a.is_archived),
+        categories,
+        transactions,
+        splits,
+        budgets,
+        recurringBills,
+        goals,
+      });
+      setLoadedUserId(uid);
     },
     [supabase]
   );
+
+  const userId = user?.id ?? null;
+
+  const refreshData = useCallback(async () => {
+    if (!userId) return;
+    const load = async (): Promise<void> => {
+      try {
+        await fetchAll(userId);
+      } catch (err) {
+        console.error("Loading data failed", err);
+        showToast({
+          message: t("loadFailed"),
+          variant: "error",
+          undoLabel: t("retry"),
+          onUndo: load,
+        });
+      }
+    };
+    await load();
+  }, [userId, fetchAll, showToast, t]);
+
+  // Load once per signed-in user. Auth events such as a token refresh or the
+  // tab regaining focus must not reload, so this depends on the id only.
+  const refreshRef = useRef(refreshData);
+  useEffect(() => {
+    refreshRef.current = refreshData;
+  }, [refreshData]);
+  useEffect(() => {
+    if (userId) void refreshRef.current();
+  }, [userId]);
 
   useEffect(() => {
     let active = true;
@@ -198,8 +271,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       if (urlError) {
         window.history.replaceState({}, "", window.location.pathname);
         if (active) {
-          setUser(null);
-          setAuthReady(true);
+          applyUser(null);
           router.replace(`/login?auth_error=${encodeURIComponent(urlError)}`);
         }
         return;
@@ -226,8 +298,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         if (exchangeError) {
           const { data: fallback } = await supabase.auth.getUser();
           if (!fallback.user && active) {
-            setUser(null);
-            setAuthReady(true);
+            applyUser(null);
             router.replace(
               `/login?auth_error=${encodeURIComponent(
                 "Confirmation link expired or opened on another device. Please sign in or enter the OTP code."
@@ -240,11 +311,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
 
       const { data } = await supabase.auth.getUser();
       if (!active) return;
-      setUser(data.user ?? null);
-      setAuthReady(true);
-      if (data.user) {
-        fetchAll(data.user.id);
-      }
+      applyUser(data.user ?? null);
     };
 
     initAuth();
@@ -252,20 +319,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     const { data: listener } = supabase.auth.onAuthStateChange(
       (event, session) => {
         if (handlingCallback && event === "INITIAL_SESSION") return;
-        const nextUser = session?.user ?? null;
-        setUser(nextUser);
-        setAuthReady(true);
-        if (nextUser) {
-          fetchAll(nextUser.id);
-        } else {
-          setProfile(null);
-          setRawAccounts([]);
-          setCategories([]);
-          setTransactions([]);
-          setBudgets([]);
-          setRecurringBills([]);
-          setGoals([]);
-        }
+        applyUser(session?.user ?? null);
       }
     );
 
@@ -273,7 +327,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [supabase, fetchAll, router]);
+  }, [supabase, applyUser, router]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -312,49 +366,33 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
 
   const baseCurrency = profile?.base_currency || "THB";
 
-  const accounts = useMemo<AccountWithBalance[]>(() => {
-    const deltaMap = new Map<string, number>();
+  const getRate = useCallback<GetRate>(
+    (from, to) => getApproxRate(from, to, liveRates),
+    [liveRates]
+  );
 
-    for (const tx of transactions) {
-      const amt = Number(tx.amount) || 0;
-      if (tx.type === "income") {
-        deltaMap.set(tx.account_id, (deltaMap.get(tx.account_id) || 0) + amt);
-      } else if (tx.type === "expense") {
-        deltaMap.set(tx.account_id, (deltaMap.get(tx.account_id) || 0) - amt);
-      } else if (tx.type === "transfer") {
-        deltaMap.set(tx.account_id, (deltaMap.get(tx.account_id) || 0) - amt);
-        if (tx.to_account_id) {
-          const incoming = tx.to_amount != null ? Number(tx.to_amount) : amt;
-          deltaMap.set(
-            tx.to_account_id,
-            (deltaMap.get(tx.to_account_id) || 0) + incoming
-          );
-        }
-      }
-    }
+  const toBase = useCallback(
+    (tx: Transaction) => toBaseAmount(tx, baseCurrency, getRate),
+    [baseCurrency, getRate]
+  );
 
-    return rawAccounts.map((acc) => {
-      const current =
-        (Number(acc.initial_balance) || 0) + (deltaMap.get(acc.id) || 0);
-      const rate = getApproxRate(acc.currency, baseCurrency);
-      return {
-        ...acc,
-        current_balance: current,
-        base_balance: current * rate,
-      };
-    });
-  }, [rawAccounts, transactions, baseCurrency, fxVersion]);
+  const money = useCallback<typeof formatMoney>(
+    (amount, currency, options) =>
+      formatMoney(amount, currency, { masked: privacyMode, ...options }),
+    [privacyMode]
+  );
+
+  const splitsByTx = useMemo(() => groupSplits(data.splits), [data.splits]);
+
+  const accounts = useMemo<AccountWithBalance[]>(
+    () => computeBalances(data.accounts, transactions, baseCurrency, getRate),
+    [data.accounts, transactions, baseCurrency, getRate]
+  );
 
   const netWorth = useMemo(
     () => accounts.reduce((sum, acc) => sum + acc.base_balance, 0),
     [accounts]
   );
-
-  const refreshData = useCallback(async () => {
-    if (user) {
-      await fetchAll(user.id);
-    }
-  }, [user, fetchAll]);
 
   const dueAlerts = useMemo<DueBillAlert[]>(() => {
     if (!todayIso) return [];
@@ -371,36 +409,31 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
 
   const payRecurringBill = useCallback(
     async (bill: RecurringBill) => {
-      if (!user) return;
-      const targetAccountId = bill.account_id || accounts[0]?.id;
-      if (targetAccountId) {
-        const rate = getApproxRate(bill.currency, baseCurrency);
-        const { error: txErr } = await supabase.from("transactions").insert({
-          user_id: user.id,
-          account_id: targetAccountId,
-          category_id: bill.category_id,
-          type: bill.type,
-          amount: Number(bill.amount),
-          currency: bill.currency,
-          exchange_rate: rate,
-          date: new Date().toISOString().slice(0, 10),
-          payee: bill.title,
-          note: `Recurring: ${bill.title}`,
-          tags: ["recurring"],
-        });
-        if (txErr) throw txErr;
+      if (!userId) return;
+      const account = bill.account_id
+        ? accounts.find((a) => a.id === bill.account_id)
+        : accounts[0];
+      if (!account) {
+        showToast({ message: t("billAccountMissing"), variant: "error" });
+        return;
       }
-
-      const nextDate = computeNextDueDate(bill);
-      const { error: updErr } = await supabase
-        .from("recurring_bills")
-        .update({ next_due_date: nextDate })
-        .eq("id", bill.id);
-      if (updErr) throw updErr;
-
-      await fetchAll(user.id);
+      try {
+        await payBill(
+          supabase,
+          userId,
+          bill,
+          computeNextDueDate(bill),
+          buildBillPayment(bill, account, baseCurrency, getRate, getTodayIso())
+        );
+      } catch (err) {
+        showToast({
+          message: errorMessage(err, t("saveFailed")),
+          variant: "error",
+        });
+      }
+      await refreshData();
     },
-    [user, accounts, baseCurrency, supabase, fetchAll]
+    [userId, accounts, baseCurrency, getRate, supabase, refreshData, showToast, t]
   );
 
   const signOut = useCallback(async () => {
@@ -425,16 +458,20 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       accounts,
       categories,
       transactions,
+      splitsByTx,
       budgets,
       recurringBills,
       goals,
       dueAlerts,
       payRecurringBill,
+      getRate,
+      toBase,
+      money,
       netWorth,
       baseCurrency,
       privacyMode,
       togglePrivacyMode,
-      loading: !authReady || dataLoading,
+      loading: !authReady || (userId !== null && loadedUserId !== userId),
       refreshData,
       signOut,
       quickAddOpen,
@@ -450,17 +487,22 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       accounts,
       categories,
       transactions,
+      splitsByTx,
       budgets,
       recurringBills,
       goals,
       dueAlerts,
       payRecurringBill,
+      getRate,
+      toBase,
+      money,
       netWorth,
       baseCurrency,
       privacyMode,
       togglePrivacyMode,
       authReady,
-      dataLoading,
+      userId,
+      loadedUserId,
       refreshData,
       signOut,
       quickAddOpen,

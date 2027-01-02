@@ -6,8 +6,8 @@ import React, {
   useContext,
   useEffect,
   useMemo,
-  useState,
 } from "react";
+import { useStoredValue, writeStored } from "@/lib/browserState";
 import { TRANSLATIONS, type Locale, type TranslationKey } from "@/lib/i18n";
 
 interface LanguageContextValue {
@@ -20,30 +20,14 @@ interface LanguageContextValue {
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>("th");
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("moniq_lang");
-      if (saved === "th" || saved === "en") {
-        setLocaleState(saved);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
+  const locale: Locale = useStoredValue("moniq_lang") === "en" ? "en" : "th";
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
   const setLocale = useCallback((lang: Locale) => {
-    setLocaleState(lang);
-    try {
-      localStorage.setItem("moniq_lang", lang);
-    } catch {
-      // ignore
-    }
+    writeStored("moniq_lang", lang);
   }, []);
 
   const toggleLocale = useCallback(() => {
