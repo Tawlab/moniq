@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -20,6 +20,7 @@ import {
   Target,
   Wallet,
 } from "lucide-react";
+import { useStoredValue, writeStored } from "@/lib/browserState";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { LanguageToggle } from "@/components/LanguageToggle";
@@ -42,28 +43,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useMoniq();
   const { t } = useLanguage();
 
-  const [collapsed, setCollapsed] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("moniq_sidebar_collapsed");
-      if (saved === "1") setCollapsed(true);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const toggleSidebar = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("moniq_sidebar_collapsed", next ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
+  const collapsed = useStoredValue("moniq_sidebar_collapsed") === "1";
+  const toggleSidebar = () =>
+    writeStored("moniq_sidebar_collapsed", collapsed ? "0" : "1");
 
   const navItems = [
     { href: "/", label: t("navDashboard"), icon: LayoutDashboard, badge: 0 },

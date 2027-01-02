@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getTodayIso } from "@/lib/date";
+import { saveTransaction, type SplitInput } from "@/lib/db";
+import { errorMessage } from "@/lib/errors";
 import { ChevronDown, ChevronUp, Mic, MicOff, Plus, Split, Trash2, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase";
-import { getApproxRate, getCurrencyInfo } from "@/lib/currency";
+import { getCurrencyInfo } from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
 import { parseVoiceTranscript } from "@/lib/voiceParser";
 import type { TransactionType } from "@/lib/types";
@@ -39,12 +42,20 @@ interface SpeechRecognitionLike {
 }
 
 export function QuickAddModal() {
+  const { user, quickAddOpen, editingTransaction } = useMoniq();
+  if (!quickAddOpen || !user) return null;
+  // Mounted per opening, so a background data refresh never resets the form.
+  return <QuickAddForm key={editingTransaction?.id ?? "new"} />;
+}
+
+function QuickAddForm() {
   const {
     user,
     accounts,
     categories,
+    splitsByTx,
     baseCurrency,
-    quickAddOpen,
+    getRate,
     editingTransaction,
     closeQuickAdd,
     refreshData,
@@ -64,22 +75,64 @@ export function QuickAddModal() {
   const [listening, setListening] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState("");
 
-  const [type, setType] = useState<TransactionType>("expense");
-  const [amount, setAmount] = useState("");
-  const [accountId, setAccountId] = useState("");
-  const [toAccountId, setToAccountId] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [exchangeRate, setExchangeRate] = useState("1");
-  const [toAmount, setToAmount] = useState("");
-  const [date, setDate] = useState("");
-  const [payee, setPayee] = useState("");
-  const [note, setNote] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
-  const [showMore, setShowMore] = useState(false);
-  const [splitMode, setSplitMode] = useState(false);
-  const [splits, setSplits] = useState<SplitDraft[]>([]);
+  const editing = editingTransaction;
+  const savedSplits = (editing && splitsByTx.get(editing.id)) || [];
+
+  const [type, setType] = useState<TransactionType>(editing?.type ?? "expense");
+  const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
+  // null means "not chosen": fall back to a default that follows other fields
+  const [chosenAccountId, setChosenAccountId] = useState<string | null>(
+    editing?.account_id ?? null
+  );
+  const [chosenToAccountId, setChosenToAccountId] = useState<string | null>(
+    editing ? editing.to_account_id || "" : null
+  );
+  const [categoryId, setCategoryId] = useState(editing?.category_id || "");
+  const [customRate, setCustomRate] = useState<string | null>(() => {
+    const account = accounts.find((a) => a.id === editing?.account_id);
+    const rateStillApplies =
+      editing &&
+      (!editing.base_currency || editing.base_currency === baseCurrency) &&
+      (!account || account.currency === editing.currency);
+    return rateStillApplies ? String(editing.exchange_rate || 1) : null;
+  });
+  const [customToAmount, setCustomToAmount] = useState<string | null>(
+    editing?.to_amount != null ? String(editing.to_amount) : null
+  );
+  const [date, setDate] = useState(() => editing?.date ?? getTodayIso());
+  const [payee, setPayee] = useState(editing?.payee || "");
+  const [note, setNote] = useState(editing?.note || "");
+  const [tagsInput, setTagsInput] = useState((editing?.tags || []).join(", "));
+  const [showMore, setShowMore] = useState(
+    Boolean(editing?.payee || editing?.note || editing?.tags?.length)
+  );
+  const [splitMode, setSplitMode] = useState(savedSplits.length > 0);
+  const [splits, setSplits] = useState<SplitDraft[]>(() =>
+    savedSplits.map((s) => ({
+      category_id: s.category_id || "",
+      amount: String(s.amount),
+      note: s.note || "",
+    }))
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const accountId =
+    chosenAccountId ??
+    (accounts.find((a) => a.id === lastAccountId) ?? accounts[0])?.id ??
+    "";
+  const toAccountId =
+    chosenToAccountId ?? accounts.find((a) => a.id !== accountId)?.id ?? "";
+
+  const setAccountId = (id: string) => {
+    setChosenAccountId(id);
+    setCustomRate(null);
+    setCustomToAmount(null);
+  };
+  const setToAccountId = (id: string) => {
+    setChosenToAccountId(id);
+    setCustomToAmount(null);
+  };
 
   const selectedAccount = useMemo(
     () => accounts.find((a) => a.id === accountId),
@@ -96,109 +149,41 @@ export function QuickAddModal() {
     [categories, type]
   );
 
+  // Editing may involve an archived account, which is not in `accounts`.
+  const currency =
+    selectedAccount?.currency ?? editing?.currency ?? baseCurrency;
+  const exchangeRate =
+    currency === baseCurrency
+      ? "1"
+      : customRate ?? String(getRate(currency, baseCurrency));
+
+  const isCrossCurrency =
+    targetAccount !== undefined && targetAccount.currency !== currency;
+  const convertedAmount = isCrossCurrency
+    ? (Number(amount) || 0) * getRate(currency, targetAccount.currency)
+    : 0;
+  const toAmount = isCrossCurrency
+    ? customToAmount ?? (convertedAmount > 0 ? convertedAmount.toFixed(2) : "")
+    : targetAccount
+    ? amount
+    : customToAmount ?? amount;
+
+  const isNew = !editing;
   useEffect(() => {
-    if (!quickAddOpen) {
+    if (!isNew) return;
+    const timer = setTimeout(() => amountRef.current?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [isNew]);
+
+  useEffect(
+    () => () => {
       manualStopRef.current = true;
       recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    setError(null);
-    setVoiceTranscript("");
-    accumulatedTranscriptRef.current = "";
-    latestTranscriptRef.current = "";
+    },
+    []
+  );
 
-    if (editingTransaction) {
-      setType(editingTransaction.type);
-      setAmount(String(editingTransaction.amount));
-      setAccountId(editingTransaction.account_id);
-      setToAccountId(editingTransaction.to_account_id || "");
-      setCategoryId(editingTransaction.category_id || "");
-      setExchangeRate(String(editingTransaction.exchange_rate || 1));
-      setToAmount(
-        editingTransaction.to_amount != null
-          ? String(editingTransaction.to_amount)
-          : ""
-      );
-      setDate(editingTransaction.date);
-      setPayee(editingTransaction.payee || "");
-      setNote(editingTransaction.note || "");
-      setTagsInput((editingTransaction.tags || []).join(", "));
-      setShowMore(
-        Boolean(
-          editingTransaction.payee ||
-            editingTransaction.note ||
-            (editingTransaction.tags && editingTransaction.tags.length > 0)
-        )
-      );
-      setSplitMode(false);
-      setSplits([]);
-      supabase
-        .from("transaction_splits")
-        .select("*")
-        .eq("transaction_id", editingTransaction.id)
-        .then(({ data }) => {
-          if (data && data.length > 0) {
-            setSplitMode(true);
-            setSplits(
-              data.map((s) => ({
-                category_id: s.category_id || "",
-                amount: String(s.amount),
-                note: s.note || "",
-              }))
-            );
-          }
-        });
-    } else {
-      setType("expense");
-      setAmount("");
-      const defaultAcc =
-        accounts.find((a) => a.id === lastAccountId)?.id ||
-        accounts[0]?.id ||
-        "";
-      setAccountId(defaultAcc);
-      setToAccountId(accounts.find((a) => a.id !== defaultAcc)?.id || "");
-      setCategoryId("");
-      setDate(new Date().toISOString().slice(0, 10));
-      setPayee("");
-      setNote("");
-      setTagsInput("");
-      setToAmount("");
-      setShowMore(false);
-      setSplitMode(false);
-      setSplits([]);
-      setTimeout(() => amountRef.current?.focus(), 60);
-    }
-  }, [quickAddOpen, editingTransaction, accounts, lastAccountId]);
-
-  useEffect(() => {
-    if (!quickAddOpen || editingTransaction || !selectedAccount) return;
-    const rate = getApproxRate(selectedAccount.currency, baseCurrency);
-    setExchangeRate(String(rate));
-  }, [selectedAccount, baseCurrency, quickAddOpen, editingTransaction]);
-
-  useEffect(() => {
-    if (
-      type !== "transfer" ||
-      !selectedAccount ||
-      !targetAccount ||
-      !amount ||
-      editingTransaction
-    )
-      return;
-    if (selectedAccount.currency === targetAccount.currency) {
-      setToAmount(amount);
-    } else {
-      const rate = getApproxRate(
-        selectedAccount.currency,
-        targetAccount.currency
-      );
-      const calc = (Number(amount) || 0) * rate;
-      setToAmount(calc > 0 ? calc.toFixed(2) : "");
-    }
-  }, [type, selectedAccount, targetAccount, amount, editingTransaction]);
-
-  if (!quickAddOpen || !user) return null;
+  if (!user) return null;
 
   const applyParsedTranscript = (fullText: string) => {
     const cleaned = fullText.trim();
@@ -290,8 +275,7 @@ export function QuickAddModal() {
     startSession();
   };
 
-  const isForeignCurrency =
-    selectedAccount && selectedAccount.currency !== baseCurrency;
+  const isForeignCurrency = currency !== baseCurrency;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,69 +317,46 @@ export function QuickAddModal() {
           ? splits[0]?.category_id || null
           : categoryId || null;
 
-      const payload = {
-        user_id: user.id,
-        account_id: accountId,
-        to_account_id: type === "transfer" ? toAccountId : null,
-        category_id: primaryCatId,
-        type,
-        amount: numAmount,
-        currency: selectedAccount?.currency || baseCurrency,
-        exchange_rate: Number(exchangeRate) || 1,
-        to_amount: type === "transfer" ? Number(toAmount) || numAmount : null,
-        date,
-        payee: payee.trim() || null,
-        note: note.trim() || null,
-        tags,
-      };
+      const splitRows: SplitInput[] =
+        type !== "transfer" && splitMode
+          ? splits
+              .filter((s) => Number(s.amount) > 0)
+              .map((s) => ({
+                category_id: s.category_id || null,
+                amount: Number(s.amount),
+                note: s.note.trim() || null,
+              }))
+          : [];
 
-      let savedTxId = editingTransaction?.id || "";
-
-      if (editingTransaction) {
-        const { error: updErr } = await supabase
-          .from("transactions")
-          .update(payload)
-          .eq("id", editingTransaction.id);
-        if (updErr) throw updErr;
-        await supabase
-          .from("transaction_splits")
-          .delete()
-          .eq("transaction_id", editingTransaction.id);
-      } else {
-        const { data: inserted, error: insErr } = await supabase
-          .from("transactions")
-          .insert(payload)
-          .select("id")
-          .single();
-        if (insErr) throw insErr;
-        savedTxId = inserted.id;
-        setLastAccountId(accountId);
-      }
-
-      if (type !== "transfer" && splitMode && savedTxId && splits.length > 0) {
-        const splitRows = splits
-          .filter((s) => Number(s.amount) > 0)
-          .map((s) => ({
-            transaction_id: savedTxId,
-            category_id: s.category_id || null,
-            amount: Number(s.amount),
-            note: s.note.trim() || null,
-          }));
-        if (splitRows.length > 0) {
-          const { error: spErr } = await supabase
-            .from("transaction_splits")
-            .insert(splitRows);
-          if (spErr) throw spErr;
-        }
-      }
+      await saveTransaction(
+        supabase,
+        user.id,
+        editing?.id ?? null,
+        {
+          account_id: accountId,
+          to_account_id: type === "transfer" ? toAccountId : null,
+          category_id: primaryCatId,
+          type,
+          amount: numAmount,
+          currency,
+          exchange_rate: Number(exchangeRate) || 1,
+          base_currency: baseCurrency,
+          to_amount:
+            type === "transfer" ? Number(toAmount) || numAmount : null,
+          date,
+          payee: payee.trim() || null,
+          note: note.trim() || null,
+          tags,
+        },
+        splitRows
+      );
+      if (!editing) setLastAccountId(accountId);
 
       await refreshData();
       showToast({ message: t("toastSaved"), variant: "success" });
       closeQuickAdd();
     } catch (err) {
-      const msg = (err as { message?: string })?.message || "Failed to save";
-      const code = (err as { code?: string })?.code;
-      setError(code ? `${msg} (${code})` : msg);
+      setError(errorMessage(err, t("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -403,7 +364,14 @@ export function QuickAddModal() {
 
   const handleDelete = async () => {
     if (!editingTransaction) return;
-    const backup = { ...editingTransaction };
+    const backup = editingTransaction;
+    // Deleting a transaction also deletes its splits, so keep them for undo.
+    const backupSplits = savedSplits.map((s) => ({
+      category_id: s.category_id,
+      amount: Number(s.amount),
+      note: s.note,
+    }));
+    setError(null);
     setSaving(true);
     try {
       const { error: delErr } = await supabase
@@ -418,20 +386,47 @@ export function QuickAddModal() {
         variant: "info",
         undoLabel: t("undo"),
         onUndo: async () => {
-          const { id: _ignoreId, created_at: _ignoreCreated, ...rest } = backup;
-          await supabase.from("transactions").insert(rest);
+          try {
+            await saveTransaction(
+              supabase,
+              user.id,
+              null,
+              {
+                account_id: backup.account_id,
+                to_account_id: backup.to_account_id,
+                category_id: backup.category_id,
+                type: backup.type,
+                amount: Number(backup.amount),
+                currency: backup.currency,
+                exchange_rate: Number(backup.exchange_rate) || 1,
+                base_currency: backup.base_currency || baseCurrency,
+                to_amount: backup.to_amount,
+                date: backup.date,
+                payee: backup.payee,
+                note: backup.note,
+                tags: backup.tags || [],
+              },
+              backupSplits
+            );
+          } catch (err) {
+            showToast({
+              message: errorMessage(err, t("restoreFailed")),
+              variant: "error",
+            });
+            return;
+          }
           await refreshData();
           showToast({ message: t("toastRestored"), variant: "success" });
         },
       });
+    } catch (err) {
+      setError(errorMessage(err, t("deleteFailed")));
     } finally {
       setSaving(false);
     }
   };
 
-  const activeCurrencySymbol = getCurrencyInfo(
-    selectedAccount?.currency || baseCurrency
-  ).symbol;
+  const activeCurrencySymbol = getCurrencyInfo(currency).symbol;
 
   const saveLabel = editingTransaction
     ? t("updateTransaction")
@@ -575,7 +570,7 @@ export function QuickAddModal() {
               className="w-full bg-transparent text-3xl font-bold tabular-nums outline-none placeholder:text-muted/40"
             />
             <span className="text-xs font-semibold text-muted px-2 py-1 rounded-lg bg-card border border-card-border">
-              {selectedAccount?.currency || baseCurrency}
+              {currency}
             </span>
           </div>
 
@@ -593,6 +588,9 @@ export function QuickAddModal() {
               >
                 {accounts.length === 0 && (
                   <option value="">{t("noAccountsYet")}</option>
+                )}
+                {accountId && !selectedAccount && (
+                  <option value={accountId}>{t("archivedAccount")}</option>
                 )}
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -614,6 +612,9 @@ export function QuickAddModal() {
                   className="w-full rounded-xl border border-card-border bg-background px-3 py-2.5 text-sm outline-none focus:border-indigo-500"
                 >
                   <option value="">{t("selectTarget")}</option>
+                  {toAccountId && !targetAccount && (
+                    <option value={toAccountId}>{t("archivedAccount")}</option>
+                  )}
                   {accounts
                     .filter((a) => a.id !== accountId)
                     .map((acc) => (
@@ -640,9 +641,7 @@ export function QuickAddModal() {
           </div>
 
           {type === "transfer" &&
-            selectedAccount &&
-            targetAccount &&
-            selectedAccount.currency !== targetAccount.currency && (
+            isCrossCurrency && (
               <div className="rounded-xl bg-indigo-500/10 border border-indigo-500/20 p-3 flex items-center justify-between gap-3">
                 <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
                   {t("receivedAmount")} ({targetAccount.currency}):
@@ -651,7 +650,7 @@ export function QuickAddModal() {
                   type="number"
                   step="any"
                   value={toAmount}
-                  onChange={(e) => setToAmount(e.target.value)}
+                  onChange={(e) => setCustomToAmount(e.target.value)}
                   className="w-32 rounded-lg border border-card-border bg-card px-2.5 py-1 text-sm text-right tabular-nums outline-none"
                 />
               </div>
@@ -660,13 +659,13 @@ export function QuickAddModal() {
           {type !== "transfer" && isForeignCurrency && (
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 flex items-center justify-between gap-3">
               <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-                1 {selectedAccount.currency} = ? {baseCurrency}
+                1 {currency} = ? {baseCurrency}
               </span>
               <input
                 type="number"
                 step="any"
                 value={exchangeRate}
-                onChange={(e) => setExchangeRate(e.target.value)}
+                onChange={(e) => setCustomRate(e.target.value)}
                 className="w-28 rounded-lg border border-card-border bg-card px-2.5 py-1 text-sm text-right tabular-nums outline-none"
               />
             </div>

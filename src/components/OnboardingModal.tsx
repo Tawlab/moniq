@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { readStored, writeStored } from "@/lib/browserState";
 import { getSupabase } from "@/lib/supabase";
 import { CURRENCIES } from "@/lib/currency";
 import type { AccountType } from "@/lib/types";
@@ -9,7 +10,16 @@ import { useLanguage } from "@/context/LanguageContext";
 import { ArrowRight, Check, Sparkles, Wallet } from "lucide-react";
 
 export function OnboardingModal() {
-  const { user, profile, accounts, loading, refreshData } = useMoniq();
+  const { user, accounts, loading } = useMoniq();
+  const [dismissed, setDismissed] = useState(false);
+
+  if (loading || !user || accounts.length > 0 || dismissed) return null;
+  if (readStored(`moniq_onboarded_${user.id}`) === "1") return null;
+  return <OnboardingForm onDismiss={() => setDismissed(true)} />;
+}
+
+function OnboardingForm({ onDismiss }: { onDismiss: () => void }) {
+  const { user, profile, refreshData } = useMoniq();
   const { t } = useLanguage();
   const supabase = getSupabase();
 
@@ -23,39 +33,15 @@ export function OnboardingModal() {
   const [initialBalance, setInitialBalance] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(true);
-
-  useEffect(() => {
-    if (!user) return;
-    try {
-      const done = localStorage.getItem(`moniq_onboarded_${user.id}`);
-      setDismissed(done === "1");
-    } catch {
-      setDismissed(false);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (profile?.base_currency) {
-      setBaseCurrency(profile.base_currency);
-    }
-  }, [profile?.base_currency]);
 
   const markDone = () => {
-    setDismissed(true);
-    if (user) {
-      try {
-        localStorage.setItem(`moniq_onboarded_${user.id}`, "1");
-      } catch {
-        // ignore
-      }
-    }
+    if (user) writeStored(`moniq_onboarded_${user.id}`, "1");
+    onDismiss();
   };
-
-  if (loading || !user || accounts.length > 0 || dismissed) return null;
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     setSaving(true);
     setError(null);
     try {
@@ -75,8 +61,8 @@ export function OnboardingModal() {
       });
       if (accErr) throw accErr;
 
-      markDone();
       await refreshData();
+      markDone();
     } catch (err) {
       const msg =
         (err as { message?: string })?.message ||

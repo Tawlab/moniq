@@ -5,10 +5,9 @@ import Link from "next/link";
 import { Bell, CheckCircle2, ChevronRight } from "lucide-react";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatMoney } from "@/lib/currency";
 
 export function NotificationBell({ align = "right" }: { align?: "left" | "right" }) {
-  const { dueAlerts, payRecurringBill } = useMoniq();
+  const { dueAlerts, payRecurringBill, money } = useMoniq();
   const { t } = useLanguage();
 
   const [open, setOpen] = useState(false);
@@ -97,7 +96,7 @@ export function NotificationBell({ align = "right" }: { align?: "left" | "right"
                           {badgeText}
                         </span>
                         <span className="text-[11px] text-muted tabular-nums">
-                          {formatMoney(bill.amount, bill.currency)}
+                          {money(bill.amount, bill.currency)}
                         </span>
                       </div>
                     </div>
