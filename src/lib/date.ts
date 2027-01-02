@@ -38,3 +38,18 @@ export function lastMonthKeys(todayIso: string, count: number): string[] {
     ).slice(0, 7)
   );
 }
+
+/** A day of a month, moved back to the month's last day when it is shorter. */
+export function dayInMonth(year: number, month: number, day: number): string {
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  return toIsoDate(new Date(year, month, Math.min(day, lastDay)));
+}
+
+/** The first date on or after `fromIso` that falls on `day` of a month. */
+export function nextDayOfMonth(fromIso: string, day: number): string {
+  const from = parseIsoDate(fromIso);
+  const sameMonth = dayInMonth(from.getFullYear(), from.getMonth(), day);
+  return sameMonth >= fromIso
+    ? sameMonth
+    : dayInMonth(from.getFullYear(), from.getMonth() + 1, day);
+}

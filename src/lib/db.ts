@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Transaction } from "@/lib/types";
+import type {
+  InstallmentItem,
+  InstallmentPlan,
+  Transaction,
+} from "@/lib/types";
 
 const PAGE_SIZE = 1000;
 
@@ -139,4 +143,45 @@ export async function payBill(
       .eq("id", bill.id);
     throw err;
   }
+}
+
+/** True when a table does not exist yet because its migration was not run. */
+export const isMissingTable = (error: unknown) =>
+  ["PGRST205", "42P01"].includes((error as { code?: string })?.code ?? "");
+
+export type PlanInput = Omit<InstallmentPlan, "id" | "user_id" | "created_at">;
+export type PlanItemInput = Pick<
+  InstallmentItem,
+  "due_date" | "amount" | "paid_before"
+>;
+
+/**
+ * Creates (`id` null) or updates an instalment plan. `items` replaces every
+ * instalment that has no transaction; those with one are kept.
+ */
+export async function saveInstallmentPlan(
+  supabase: SupabaseClient,
+  id: string | null,
+  plan: PlanInput,
+  items: PlanItemInput[]
+): Promise<void> {
+  const { error } = await supabase.rpc("save_installment_plan", {
+    p_id: id,
+    p_plan: plan,
+    p_items: items,
+  });
+  if (error) throw error;
+}
+
+/** Records one instalment; the database refuses to pay it twice. */
+export async function payInstallmentItem(
+  supabase: SupabaseClient,
+  itemId: string,
+  tx: TransactionInput
+): Promise<void> {
+  const { error } = await supabase.rpc("pay_installment", {
+    p_item_id: itemId,
+    p_tx: tx,
+  });
+  if (error) throw error;
 }

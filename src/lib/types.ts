@@ -124,3 +124,31 @@ export interface TransactionSplit {
   amount: number;
   note: string | null;
 }
+
+export type InterestType = "none" | "flat" | "effective";
+
+export interface InstallmentPlan {
+  id: string;
+  user_id: string;
+  title: string;
+  account_id: string | null;
+  category_id: string | null;
+  currency: string;
+  /** Price before interest. */
+  principal: number;
+  interest_type: InterestType;
+  /** flat: % per month of the full price; effective: % per year. */
+  interest_rate: number;
+  created_at: string;
+}
+
+export interface InstallmentItem {
+  id: string;
+  plan_id: string;
+  due_date: string;
+  amount: number;
+  /** The payment. Null again if that transaction is deleted. */
+  transaction_id: string | null;
+  /** Paid before the plan was added to the app; has no transaction. */
+  paid_before: boolean;
+}
