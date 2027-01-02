@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Calendar,
   CalendarClock,
@@ -19,14 +19,11 @@ import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
-import {
-  CURRENCIES,
-  formatMoney,
-  getApproxRate,
-  getCurrencyInfo,
-} from "@/lib/currency";
+import { useToday, useTodayIso } from "@/lib/browserState";
+import { CURRENCIES, getCurrencyInfo } from "@/lib/currency";
 import {
   computeMonthlyEquivalent,
+  dueDaysInMonth,
   formatScheduleRule,
   getBillStatus,
 } from "@/lib/recurring";
@@ -42,15 +39,25 @@ export default function RecurringPage() {
     dueAlerts,
     baseCurrency,
     payRecurringBill,
+    getRate,
+    money,
     refreshData,
   } = useMoniq();
   const { locale, t } = useLanguage();
   const supabase = getSupabase();
 
   const [view, setView] = useState<"list" | "calendar">("list");
-  const [todayIso, setTodayIso] = useState("");
-  const [calMonth, setCalMonth] = useState<{ year: number; month: number } | null>(
-    null
+  const todayIso = useTodayIso();
+  const today = useToday();
+  const [chosenMonth, setCalMonth] = useState<{
+    year: number;
+    month: number;
+  } | null>(null);
+  const calMonth = useMemo(
+    () =>
+      chosenMonth ??
+      (today && { year: today.getFullYear(), month: today.getMonth() }),
+    [chosenMonth, today]
   );
   const [payingId, setPayingId] = useState<string | null>(null);
 
@@ -94,12 +101,6 @@ export default function RecurringPage() {
     ).padStart(2, "0")}`;
   };
 
-  useEffect(() => {
-    const now = new Date();
-    setTodayIso(now.toISOString().slice(0, 10));
-    setCalMonth({ year: now.getFullYear(), month: now.getMonth() });
-  }, []);
-
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
@@ -118,11 +119,11 @@ export default function RecurringPage() {
     let sum = 0;
     for (const bill of recurringBills) {
       if (!bill.is_active || bill.type !== "expense") continue;
-      const rate = getApproxRate(bill.currency, baseCurrency);
+      const rate = getRate(bill.currency, baseCurrency);
       sum += computeMonthlyEquivalent(bill) * rate;
     }
     return sum;
-  }, [recurringBills, baseCurrency]);
+  }, [recurringBills, baseCurrency, getRate]);
 
   const enrichedBills = useMemo(() => {
     if (!todayIso) return [];
@@ -154,23 +155,14 @@ export default function RecurringPage() {
     if (!calMonth) return [];
     const firstDay = new Date(calMonth.year, calMonth.month, 1).getDay();
     const totalDays = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
-    const prefix = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}`;
 
     const billsByDay = new Map<number, RecurringBill[]>();
     for (const bill of recurringBills) {
       if (!bill.is_active) continue;
-      if (bill.next_due_date.startsWith(prefix)) {
-        const d = Number(bill.next_due_date.slice(8, 10));
+      for (const d of dueDaysInMonth(bill, calMonth.year, calMonth.month)) {
         const arr = billsByDay.get(d) || [];
         arr.push(bill);
         billsByDay.set(d, arr);
-      } else if (bill.frequency === "monthly" && bill.day_of_month) {
-        const d = Math.min(bill.day_of_month, totalDays);
-        const arr = billsByDay.get(d) || [];
-        if (!arr.some((b) => b.id === bill.id)) {
-          arr.push(bill);
-          billsByDay.set(d, arr);
-        }
       }
     }
 
@@ -421,7 +413,7 @@ export default function RecurringPage() {
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
           <p className="text-xs text-muted mb-1">{t("monthlyCommitment")}</p>
           <p className="text-2xl font-bold tabular-nums text-rose-500">
-            {formatMoney(monthlyCommitment, baseCurrency)}
+            {money(monthlyCommitment, baseCurrency)}
           </p>
         </div>
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
@@ -535,7 +527,7 @@ export default function RecurringPage() {
                           }`}
                         >
                           {bill.type === "income" ? "+" : "-"}
-                          {formatMoney(bill.amount, bill.currency)}
+                          {money(bill.amount, bill.currency)}
                         </span>
 
                         <div className="flex items-center gap-1.5">

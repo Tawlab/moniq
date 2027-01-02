@@ -336,7 +336,9 @@ export default function AccountsPage() {
                       </p>
                       {acc.currency !== baseCurrency && (
                         <p className="text-xs text-muted tabular-nums mt-0.5">
-                          ≈ {formatMoney(acc.base_balance, baseCurrency)}
+                          ≈ {formatMoney(acc.base_balance, baseCurrency, {
+                            masked: privacyMode,
+                          })}
                         </p>
                       )}
 
@@ -352,7 +354,9 @@ export default function AccountsPage() {
                                   <span>{t("creditUsed")}</span>
                                   <span className="tabular-nums">
                                     {Math.round(creditPct)}% {t("creditOf")}{" "}
-                                    {formatMoney(acc.credit_limit, acc.currency)}
+                                    {formatMoney(acc.credit_limit, acc.currency, {
+                                      masked: privacyMode,
+                                    })}
                                   </span>
                                 </div>
                                 <div className="h-1.5 rounded-full bg-muted-bg overflow-hidden">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Check,
   Download,
@@ -16,8 +16,11 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { useToast } from "@/context/ToastContext";
 import { getSupabase } from "@/lib/supabase";
 import { CURRENCIES } from "@/lib/currency";
+import { getTodayIso } from "@/lib/date";
+import { errorMessage } from "@/lib/errors";
 import { getIconComponent } from "@/lib/icons";
 import type { CategoryType } from "@/lib/types";
 
@@ -57,11 +60,13 @@ export default function SettingsPage() {
     profile,
     categories,
     transactions,
+    budgets,
     accounts,
     refreshData,
     signOut,
   } = useMoniq();
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const supabase = getSupabase();
 
   const [tab, setTab] = useState<SettingsTab>("profile");
@@ -89,13 +94,14 @@ export default function SettingsPage() {
   const [catIcon, setCatIcon] = useState("tag");
   const [savingCat, setSavingCat] = useState(false);
 
-  useEffect(() => {
-    if (profile) {
-      setFullName(profile.full_name || "");
-      setBaseCurrency(profile.base_currency || "THB");
-      setBudgetStartDay(String(profile.budget_start_day || 1));
-    }
-  }, [profile]);
+  // Fill the form when the saved profile loads or changes.
+  const [filledFrom, setFilledFrom] = useState<typeof profile>(null);
+  if (profile && profile !== filledFrom) {
+    setFilledFrom(profile);
+    setFullName(profile.full_name || "");
+    setBaseCurrency(profile.base_currency || "THB");
+    setBudgetStartDay(String(profile.budget_start_day || 1));
+  }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,17 +174,35 @@ export default function SettingsPage() {
         icon: catIcon,
         color: catColor,
       });
-      if (!error) {
-        setCatName("");
-        await refreshData();
-      }
+      if (error) throw error;
+      setCatName("");
+      await refreshData();
+    } catch (err) {
+      showToast({
+        message: errorMessage(err, t("saveFailed")),
+        variant: "error",
+      });
     } finally {
       setSavingCat(false);
     }
   };
 
   const handleDeleteCategory = async (id: string) => {
-    await supabase.from("categories").delete().eq("id", id);
+    // Deleting a category also deletes its budgets (foreign key cascade).
+    const budgetCount = budgets.filter((b) => b.category_id === id).length;
+    const warning = budgetCount
+      ? `\n\n${t("confirmDeleteCategoryBudgets")} ${budgetCount}`
+      : "";
+    if (!window.confirm(t("confirmDeleteCategory") + warning)) return;
+
+    const { error } = await supabase.from("categories").delete().eq("id", id);
+    if (error) {
+      showToast({
+        message: errorMessage(error, t("deleteFailed")),
+        variant: "error",
+      });
+      return;
+    }
     await refreshData();
   };
 
@@ -193,6 +217,8 @@ export default function SettingsPage() {
       "Currency",
       "ExchangeRate",
       "Account",
+      "ToAccount",
+      "ToAmount",
       "Category",
       "Payee",
       "Note",
@@ -205,6 +231,8 @@ export default function SettingsPage() {
       tx.currency,
       String(tx.exchange_rate || 1),
       accMap.get(tx.account_id) || "",
+      tx.to_account_id ? accMap.get(tx.to_account_id) || "" : "",
+      tx.to_amount != null ? String(tx.to_amount) : "",
       tx.category_id ? catMap.get(tx.category_id) || "" : "",
       tx.payee || "",
       tx.note || "",
@@ -223,9 +251,7 @@ export default function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `moniq-transactions-${new Date()
-      .toISOString()
-      .slice(0, 10)}.csv`;
+    link.download = `moniq-transactions-${getTodayIso()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
