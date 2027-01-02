@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
 import {
-  Calendar,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
-  List,
+  Layers,
   Pencil,
   Plus,
   Trash2,
@@ -19,12 +18,8 @@ import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
-import {
-  CURRENCIES,
-  formatMoney,
-  getApproxRate,
-  getCurrencyInfo,
-} from "@/lib/currency";
+import { useTodayIso } from "@/lib/browserState";
+import { CURRENCIES, getCurrencyInfo } from "@/lib/currency";
 import {
   computeMonthlyEquivalent,
   formatScheduleRule,
@@ -42,16 +37,14 @@ export default function RecurringPage() {
     dueAlerts,
     baseCurrency,
     payRecurringBill,
+    getRate,
+    money,
     refreshData,
   } = useMoniq();
   const { locale, t } = useLanguage();
   const supabase = getSupabase();
 
-  const [view, setView] = useState<"list" | "calendar">("list");
-  const [todayIso, setTodayIso] = useState("");
-  const [calMonth, setCalMonth] = useState<{ year: number; month: number } | null>(
-    null
-  );
+  const todayIso = useTodayIso();
   const [payingId, setPayingId] = useState<string | null>(null);
 
   // Modal state
@@ -94,12 +87,6 @@ export default function RecurringPage() {
     ).padStart(2, "0")}`;
   };
 
-  useEffect(() => {
-    const now = new Date();
-    setTodayIso(now.toISOString().slice(0, 10));
-    setCalMonth({ year: now.getFullYear(), month: now.getMonth() });
-  }, []);
-
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
@@ -118,11 +105,11 @@ export default function RecurringPage() {
     let sum = 0;
     for (const bill of recurringBills) {
       if (!bill.is_active || bill.type !== "expense") continue;
-      const rate = getApproxRate(bill.currency, baseCurrency);
+      const rate = getRate(bill.currency, baseCurrency);
       sum += computeMonthlyEquivalent(bill) * rate;
     }
     return sum;
-  }, [recurringBills, baseCurrency]);
+  }, [recurringBills, baseCurrency, getRate]);
 
   const enrichedBills = useMemo(() => {
     if (!todayIso) return [];
@@ -148,39 +135,6 @@ export default function RecurringPage() {
       { key: "upcoming", title: t("upcoming"), items: upcoming },
     ].filter((g) => g.items.length > 0);
   }, [enrichedBills, t]);
-
-  // Calendar grid days
-  const calendarDays = useMemo(() => {
-    if (!calMonth) return [];
-    const firstDay = new Date(calMonth.year, calMonth.month, 1).getDay();
-    const totalDays = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
-    const prefix = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, "0")}`;
-
-    const billsByDay = new Map<number, RecurringBill[]>();
-    for (const bill of recurringBills) {
-      if (!bill.is_active) continue;
-      if (bill.next_due_date.startsWith(prefix)) {
-        const d = Number(bill.next_due_date.slice(8, 10));
-        const arr = billsByDay.get(d) || [];
-        arr.push(bill);
-        billsByDay.set(d, arr);
-      } else if (bill.frequency === "monthly" && bill.day_of_month) {
-        const d = Math.min(bill.day_of_month, totalDays);
-        const arr = billsByDay.get(d) || [];
-        if (!arr.some((b) => b.id === bill.id)) {
-          arr.push(bill);
-          billsByDay.set(d, arr);
-        }
-      }
-    }
-
-    const cells: { day: number | null; bills: RecurringBill[] }[] = [];
-    for (let i = 0; i < firstDay; i++) cells.push({ day: null, bills: [] });
-    for (let d = 1; d <= totalDays; d++) {
-      cells.push({ day: d, bills: billsByDay.get(d) || [] });
-    }
-    return cells;
-  }, [calMonth, recurringBills]);
 
   const openNew = () => {
     const todayDay = new Date().getDate();
@@ -353,17 +307,6 @@ export default function RecurringPage() {
     }
   };
 
-  const shiftMonth = (delta: number) => {
-    if (!calMonth) return;
-    const d = new Date(calMonth.year, calMonth.month + delta, 1);
-    setCalMonth({ year: d.getFullYear(), month: d.getMonth() });
-  };
-
-  const dayHeaders =
-    locale === "th"
-      ? ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"]
-      : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
   return (
     <AppShell>
       {/* Header */}
@@ -378,32 +321,20 @@ export default function RecurringPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-card border border-card-border">
-            <button
-              type="button"
-              onClick={() => setView("list")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                view === "list"
-                  ? "bg-emerald-600 text-white"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              {t("viewList")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("calendar")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                view === "calendar"
-                  ? "bg-emerald-600 text-white"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5" />
-              {t("viewCalendar")}
-            </button>
-          </div>
+          <Link
+            href="/installments"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-card border border-card-border text-xs font-medium text-muted hover:text-foreground transition"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            {t("navInstallments")}
+          </Link>
+          <Link
+            href="/calendar"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-card border border-card-border text-xs font-medium text-muted hover:text-foreground transition"
+          >
+            <CalendarDays className="h-3.5 w-3.5" />
+            {t("navCalendar")}
+          </Link>
 
           <button
             type="button"
@@ -421,7 +352,7 @@ export default function RecurringPage() {
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
           <p className="text-xs text-muted mb-1">{t("monthlyCommitment")}</p>
           <p className="text-2xl font-bold tabular-nums text-rose-500">
-            {formatMoney(monthlyCommitment, baseCurrency)}
+            {money(monthlyCommitment, baseCurrency)}
           </p>
         </div>
         <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 card-interactive">
@@ -458,8 +389,7 @@ export default function RecurringPage() {
             {t("createFirstBill")}
           </button>
         </div>
-      ) : view === "list" ? (
-        /* LIST VIEW */
+      ) : (
         <div className="space-y-6 animate-fade-up">
           {groupedList.map((group) => (
             <section key={group.key}>
@@ -535,7 +465,7 @@ export default function RecurringPage() {
                           }`}
                         >
                           {bill.type === "income" ? "+" : "-"}
-                          {formatMoney(bill.amount, bill.currency)}
+                          {money(bill.amount, bill.currency)}
                         </span>
 
                         <div className="flex items-center gap-1.5">
@@ -566,81 +496,6 @@ export default function RecurringPage() {
               </div>
             </section>
           ))}
-        </div>
-      ) : (
-        /* CALENDAR VIEW */
-        <div className="rounded-2xl bg-card border border-card-border p-4 sm:p-5 animate-fade-up">
-          {calMonth && (
-            <>
-              <div className="flex items-center justify-between mb-4">
-                <button
-                  type="button"
-                  onClick={() => shiftMonth(-1)}
-                  className="p-2 rounded-xl border border-card-border hover:bg-muted-bg cursor-pointer"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <h2 className="text-sm sm:text-base font-semibold">
-                  {new Date(calMonth.year, calMonth.month, 1).toLocaleDateString(
-                    locale === "th" ? "th-TH" : "en-US",
-                    { month: "long", year: "numeric" }
-                  )}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => shiftMonth(1)}
-                  className="p-2 rounded-xl border border-card-border hover:bg-muted-bg cursor-pointer"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted mb-2">
-                {dayHeaders.map((d) => (
-                  <div key={d} className="py-1">
-                    {d}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-7 gap-1 sm:gap-2">
-                {calendarDays.map((cell, idx) => (
-                  <div
-                    key={idx}
-                    className={`min-h-[72px] sm:min-h-[90px] rounded-xl border p-1.5 ${
-                      cell.day
-                        ? "border-card-border bg-background/50"
-                        : "border-transparent"
-                    }`}
-                  >
-                    {cell.day && (
-                      <>
-                        <div className="text-[11px] font-semibold text-muted mb-1">
-                          {cell.day}
-                        </div>
-                        <div className="space-y-1">
-                          {cell.bills.map((bill) => (
-                            <button
-                              key={bill.id}
-                              type="button"
-                              onClick={() => openEdit(bill)}
-                              className={`w-full text-left truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer transition ${
-                                bill.type === "income"
-                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                                  : "bg-rose-500/15 text-rose-500"
-                              }`}
-                            >
-                              {bill.title}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
         </div>
       )}
 

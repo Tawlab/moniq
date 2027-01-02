@@ -41,6 +41,8 @@ export default function LoginPage() {
     const params = new URLSearchParams(window.location.search);
     const authError = params.get("auth_error");
     if (authError) {
+      // One-time read of the URL, which is not available while prerendering.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setError(authError);
       window.history.replaceState({}, "", window.location.pathname);
     }
@@ -49,29 +51,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
-    const handleForgotSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const normalizedEmail = email.trim().toLowerCase();
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
-        normalizedEmail,
-        { redirectTo: `${window.location.origin}/reset-password` }
-      );
-      if (resetErr) throw resetErr;
-      setMessage(t("resetLinkSent"));
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to send reset email"
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return () => clearTimeout(timer);
+    return () => clearTimeout(timer);
   }, [resendCooldown]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {

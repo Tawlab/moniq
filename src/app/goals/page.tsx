@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   Pencil,
@@ -15,24 +15,19 @@ import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useToast } from "@/context/ToastContext";
 import { getSupabase } from "@/lib/supabase";
-import {
-  CURRENCIES,
-  formatMoney,
-  getApproxRate,
-  getCurrencyInfo,
-} from "@/lib/currency";
+import { useToday } from "@/lib/browserState";
+import { CURRENCIES, formatMoney, getCurrencyInfo } from "@/lib/currency";
+import { errorMessage } from "@/lib/errors";
 import type { Goal } from "@/lib/types";
 
 export default function GoalsPage() {
-  const { user, goals, baseCurrency, privacyMode, refreshData } = useMoniq();
+  const { user, goals, baseCurrency, privacyMode, getRate, refreshData } =
+    useMoniq();
   const { t } = useLanguage();
   const { showToast } = useToast();
   const supabase = getSupabase();
 
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-  }, []);
+  const now = useToday();
 
   // Add/Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -53,13 +48,13 @@ export default function GoalsPage() {
     let target = 0;
     let saved = 0;
     for (const g of goals) {
-      const rate = getApproxRate(g.currency, baseCurrency);
+      const rate = getRate(g.currency, baseCurrency);
       target += Number(g.target_amount) * rate;
       saved += Number(g.current_amount) * rate;
     }
     const pct = target > 0 ? Math.min(100, (saved / target) * 100) : 0;
     return { target, saved, pct };
-  }, [goals, baseCurrency]);
+  }, [goals, baseCurrency, getRate]);
 
   const openNew = () => {
     setEditing(null);
@@ -132,6 +127,8 @@ export default function GoalsPage() {
       if (error) throw error;
       await refreshData();
       setModalOpen(false);
+    } catch (err) {
+      setFormError(errorMessage(err, t("deleteFailed")));
     } finally {
       setSaving(false);
     }
@@ -155,6 +152,11 @@ export default function GoalsPage() {
       showToast({ message: t("toastSaved"), variant: "success" });
       setTopUpGoal(null);
       setTopUpValue("");
+    } catch (err) {
+      showToast({
+        message: errorMessage(err, t("saveFailed")),
+        variant: "error",
+      });
     } finally {
       setSaving(false);
     }

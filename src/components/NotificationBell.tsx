@@ -2,17 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCircle2, ChevronRight } from "lucide-react";
+import { Bell, ChevronRight } from "lucide-react";
+import { DueBadge, PayButton } from "@/components/DueItem";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatMoney } from "@/lib/currency";
 
 export function NotificationBell({ align = "right" }: { align?: "left" | "right" }) {
-  const { dueAlerts, payRecurringBill } = useMoniq();
+  const { reminders, money } = useMoniq();
   const { t } = useLanguage();
 
   const [open, setOpen] = useState(false);
-  const [payingId, setPayingId] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -26,7 +25,7 @@ export function NotificationBell({ align = "right" }: { align?: "left" | "right"
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [open]);
 
-  const count = dueAlerts.length;
+  const count = reminders.length;
 
   return (
     <div ref={boxRef} className="relative">
@@ -54,11 +53,11 @@ export function NotificationBell({ align = "right" }: { align?: "left" | "right"
           <div className="flex items-center justify-between px-4 py-3 border-b border-card-border bg-muted-bg/50">
             <span className="text-xs font-semibold">{t("notifications")}</span>
             <Link
-              href="/recurring"
+              href="/calendar"
               onClick={() => setOpen(false)}
               className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-0.5"
             >
-              {t("manageRecurring")}
+              {t("openCalendar")}
               <ChevronRight className="h-3 w-3" />
             </Link>
           </div>
@@ -69,60 +68,26 @@ export function NotificationBell({ align = "right" }: { align?: "left" | "right"
             </div>
           ) : (
             <div className="max-h-72 overflow-y-auto divide-y divide-card-border">
-              {dueAlerts.map(({ bill, status, daysDiff }) => {
-                const badgeText =
-                  status === "overdue"
-                    ? `${t("overdueDays")} ${Math.abs(daysDiff)} ${t("daysUnit")}`
-                    : status === "due_today"
-                    ? t("dueToday")
-                    : `${t("dueInDays")} ${daysDiff} ${t("daysUnit")}`;
-
-                return (
-                  <div
-                    key={bill.id}
-                    className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-muted-bg/40 transition"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate">
-                        {bill.title}
-                      </p>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                            status === "overdue" || status === "due_today"
-                              ? "bg-rose-500/15 text-rose-500"
-                              : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                          }`}
-                        >
-                          {badgeText}
-                        </span>
-                        <span className="text-[11px] text-muted tabular-nums">
-                          {formatMoney(bill.amount, bill.currency)}
-                        </span>
-                      </div>
+              {reminders.map((r) => (
+                <div
+                  key={r.key}
+                  className="px-4 py-3 flex items-center justify-between gap-2 hover:bg-muted-bg/40 transition"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold truncate">{r.title}</p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <DueBadge status={r.status} daysDiff={r.daysDiff} />
+                      <span className="text-[11px] text-muted tabular-nums">
+                        {money(r.amount, r.currency)}
+                      </span>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={payingId === bill.id}
-                      onClick={async () => {
-                        setPayingId(bill.id);
-                        try {
-                          await payRecurringBill(bill);
-                        } finally {
-                          setPayingId(null);
-                        }
-                      }}
-                      className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-medium px-2.5 py-1.5 transition cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {bill.type === "income"
-                        ? t("markReceived")
-                        : t("markPaid")}
-                    </button>
                   </div>
-                );
-              })}
+                  <PayButton
+                    target={r.target}
+                    onPay={() => r.target.kind === "card" && setOpen(false)}
+                  />
+                </div>
+              ))}
             </div>
           )}
         </div>

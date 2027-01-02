@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import {
   ArrowDownLeft,
@@ -24,7 +24,9 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatMoney } from "@/lib/currency";
+import { useToday, useTodayIso } from "@/lib/browserState";
+import { computeBudgetRows } from "@/lib/budget";
+import { categoryShares } from "@/lib/ledger";
 import { getAccountTypeIcon, getIconComponent } from "@/lib/icons";
 
 export default function DashboardPage() {
@@ -33,12 +35,16 @@ export default function DashboardPage() {
     accounts,
     categories,
     transactions,
+    splitsByTx,
     budgets,
-    dueAlerts,
+    reminders,
     netWorth,
     baseCurrency,
     privacyMode,
     openQuickAdd,
+    getRate,
+    toBase,
+    money,
   } = useMoniq();
   const { locale, t } = useLanguage();
 
@@ -52,10 +58,8 @@ export default function DashboardPage() {
     [accounts]
   );
 
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-  }, []);
+  const now = useToday();
+  const todayIso = useTodayIso();
 
   const currentMonthKey = now
     ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
@@ -70,13 +74,15 @@ export default function DashboardPage() {
 
     for (const tx of transactions) {
       if (!currentMonthKey || !tx.date.startsWith(currentMonthKey)) continue;
-      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      const baseAmt = toBase(tx);
       if (tx.type === "income") {
         income += baseAmt;
       } else if (tx.type === "expense") {
         expense += baseAmt;
-        const key = tx.category_id || "uncategorized";
-        catTotals.set(key, (catTotals.get(key) || 0) + baseAmt);
+        for (const { categoryId, share } of categoryShares(tx, splitsByTx)) {
+          const key = categoryId || "uncategorized";
+          catTotals.set(key, (catTotals.get(key) || 0) + baseAmt * share);
+        }
       }
     }
 
@@ -94,7 +100,7 @@ export default function DashboardPage() {
     const savingsRate = income > 0 ? Math.round((net / income) * 100) : 0;
 
     return { income, expense, net, savingsRate, topCategories };
-  }, [transactions, currentMonthKey, categoryMap]);
+  }, [transactions, splitsByTx, toBase, currentMonthKey, categoryMap]);
 
   const cashFlowData = useMemo(() => {
     if (!now) return [];
@@ -118,40 +124,46 @@ export default function DashboardPage() {
       const mKey = tx.date.slice(0, 7);
       const bucket = map.get(mKey);
       if (!bucket) continue;
-      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      const baseAmt = toBase(tx);
       if (tx.type === "income") bucket.income += baseAmt;
       else if (tx.type === "expense") bucket.expense += baseAmt;
     }
     return months;
-  }, [transactions, now, dateLocale]);
+  }, [transactions, toBase, now, dateLocale]);
 
   const recentTransactions = transactions.slice(0, 6);
 
-  const budgetHealth = useMemo(() => {
-    if (!currentMonthKey || budgets.length === 0) return [];
-    const spentMap = new Map<string, number>();
-    for (const tx of transactions) {
-      if (tx.type !== "expense" || !tx.category_id) continue;
-      if (!tx.date.startsWith(currentMonthKey)) continue;
-      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
-      spentMap.set(tx.category_id, (spentMap.get(tx.category_id) || 0) + baseAmt);
-    }
-    return budgets
-      .map((b) => {
-        const spent = spentMap.get(b.category_id) || 0;
-        const limit = Number(b.amount) || 1;
-        const pct = (spent / limit) * 100;
-        return {
-          id: b.id,
-          category: categoryMap.get(b.category_id),
-          spent,
-          limit,
-          pct,
-        };
+  const budgetHealth = useMemo(
+    () =>
+      computeBudgetRows({
+        budgets,
+        transactions,
+        splits: splitsByTx,
+        baseCurrency,
+        getRate,
+        todayIso,
+        startDay: profile?.budget_start_day || 1,
       })
-      .sort((a, b) => b.pct - a.pct)
-      .slice(0, 3);
-  }, [budgets, transactions, currentMonthKey, categoryMap]);
+        .map((row) => ({
+          id: row.budget.id,
+          category: categoryMap.get(row.budget.category_id),
+          spent: row.spent,
+          limit: row.effectiveLimit,
+          pct: row.pct,
+        }))
+        .sort((a, b) => b.pct - a.pct)
+        .slice(0, 3),
+    [
+      budgets,
+      transactions,
+      splitsByTx,
+      baseCurrency,
+      getRate,
+      todayIso,
+      profile?.budget_start_day,
+      categoryMap,
+    ]
+  );
 
   return (
     <AppShell>
@@ -192,9 +204,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Due / Overdue Bills Alert Banner */}
-      {dueAlerts.length > 0 && (
+      {reminders.length > 0 && (
         <Link
-          href="/recurring"
+          href="/calendar"
           className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm hover:bg-amber-500/15 transition animate-fade-up"
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -203,12 +215,12 @@ export default function DashboardPage() {
             </span>
             <div className="min-w-0">
               <p className="font-semibold text-foreground text-xs sm:text-sm truncate">
-                {t("billAlertBanner")} ({dueAlerts.length} {t("billsUnit")})
+                {t("billAlertBanner")} ({reminders.length} {t("billsUnit")})
               </p>
               <p className="text-xs text-muted truncate">
-                {dueAlerts
+                {reminders
                   .slice(0, 3)
-                  .map((a) => a.bill.title)
+                  .map((r) => r.title)
                   .join(" · ")}
               </p>
             </div>
@@ -226,7 +238,7 @@ export default function DashboardPage() {
             <Wallet className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight">
-            {formatMoney(netWorth, baseCurrency, { masked: privacyMode })}
+            {money(netWorth, baseCurrency, { masked: privacyMode })}
           </p>
           <p className="text-[11px] text-slate-400 mt-1">
             {t("acrossAccounts")} {accounts.length} {t("accountsUnit")}
@@ -241,7 +253,7 @@ export default function DashboardPage() {
             </span>
           </div>
           <p className="text-lg sm:text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {formatMoney(monthlyStats.income, baseCurrency, {
+            {money(monthlyStats.income, baseCurrency, {
               masked: privacyMode,
             })}
           </p>
@@ -256,7 +268,7 @@ export default function DashboardPage() {
             </span>
           </div>
           <p className="text-lg sm:text-2xl font-bold tabular-nums text-rose-500">
-            {formatMoney(monthlyStats.expense, baseCurrency, {
+            {money(monthlyStats.expense, baseCurrency, {
               masked: privacyMode,
             })}
           </p>
@@ -275,7 +287,7 @@ export default function DashboardPage() {
               monthlyStats.net >= 0 ? "text-foreground" : "text-rose-500"
             }`}
           >
-            {formatMoney(monthlyStats.net, baseCurrency, {
+            {money(monthlyStats.net, baseCurrency, {
               showSign: true,
               masked: privacyMode,
             })}
@@ -333,7 +345,7 @@ export default function DashboardPage() {
                   width={52}
                   tick={{ fontSize: 11, fill: "#94a3b8" }}
                   tickFormatter={(v) =>
-                    formatMoney(Number(v), baseCurrency, { compact: true })
+                    money(Number(v), baseCurrency, { compact: true })
                   }
                 />
                 <Tooltip
@@ -344,7 +356,7 @@ export default function DashboardPage() {
                     backgroundColor: "var(--card)",
                     fontSize: "12px",
                   }}
-                  formatter={(value) => formatMoney(Number(value), baseCurrency)}
+                  formatter={(value) => money(Number(value), baseCurrency)}
                 />
                 <Bar
                   dataKey="income"
@@ -398,7 +410,7 @@ export default function DashboardPage() {
                       </div>
                       <div className="text-right shrink-0 ml-2">
                         <span className="font-semibold tabular-nums">
-                          {formatMoney(item.total, baseCurrency)}
+                          {money(item.total, baseCurrency)}
                         </span>
                         <span className="text-muted ml-1.5 tabular-nums">
                           {Math.round(item.pct)}%
@@ -465,8 +477,8 @@ export default function DashboardPage() {
                     />
                   </div>
                   <p className="text-[11px] text-muted tabular-nums">
-                    {formatMoney(b.spent, baseCurrency)} /{" "}
-                    {formatMoney(b.limit, baseCurrency)}
+                    {money(b.spent, baseCurrency)} /{" "}
+                    {money(b.limit, baseCurrency)}
                   </p>
                 </div>
               );
@@ -527,13 +539,13 @@ export default function DashboardPage() {
                     </div>
                     <div className="text-right shrink-0 ml-2">
                       <p className="text-sm font-semibold tabular-nums">
-                        {formatMoney(acc.current_balance, acc.currency, {
+                        {money(acc.current_balance, acc.currency, {
                           masked: privacyMode,
                         })}
                       </p>
                       {acc.currency !== baseCurrency && (
                         <p className="text-[10px] text-muted tabular-nums">
-                          ≈ {formatMoney(acc.base_balance, baseCurrency)}
+                          ≈ {money(acc.base_balance, baseCurrency)}
                         </p>
                       )}
                     </div>
@@ -627,7 +639,7 @@ export default function DashboardPage() {
                           : tx.type === "expense"
                           ? "-"
                           : ""}
-                        {formatMoney(tx.amount, tx.currency)}
+                        {money(tx.amount, tx.currency)}
                       </p>
                     </div>
                   </button>

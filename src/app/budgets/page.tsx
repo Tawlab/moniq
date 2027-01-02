@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Pencil,
@@ -14,31 +14,30 @@ import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { getSupabase } from "@/lib/supabase";
-import {
-  CURRENCIES,
-  formatMoney,
-  getApproxRate,
-  getCurrencyInfo,
-} from "@/lib/currency";
+import { useTodayIso } from "@/lib/browserState";
+import { computeBudgetRows } from "@/lib/budget";
+import { CURRENCIES, getCurrencyInfo } from "@/lib/currency";
+import { addDays, parseIsoDate } from "@/lib/date";
 import { getIconComponent } from "@/lib/icons";
 import type { Budget, BudgetPeriod } from "@/lib/types";
 
 export default function BudgetsPage() {
   const {
     user,
+    profile,
     categories,
     transactions,
+    splitsByTx,
     budgets,
     baseCurrency,
+    getRate,
+    money,
     refreshData,
   } = useMoniq();
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const supabase = getSupabase();
 
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-  }, []);
+  const todayIso = useTodayIso();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
@@ -60,68 +59,42 @@ export default function BudgetsPage() {
     [categories]
   );
 
-  const monthKeys = useMemo(() => {
-    if (!now) return { current: "", prev: "", daysLeft: 1 };
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const current = `${y}-${String(m + 1).padStart(2, "0")}`;
-    const prevDate = new Date(y, m - 1, 1);
-    const prev = `${prevDate.getFullYear()}-${String(
-      prevDate.getMonth() + 1
-    ).padStart(2, "0")}`;
-    const daysInMonth = new Date(y, m + 1, 0).getDate();
-    const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
-    return { current, prev, daysLeft };
-  }, [now]);
+  const budgetRows = useMemo(
+    () =>
+      computeBudgetRows({
+        budgets,
+        transactions,
+        splits: splitsByTx,
+        baseCurrency,
+        getRate,
+        todayIso,
+        startDay: profile?.budget_start_day || 1,
+      }).map((row) => ({
+        ...row,
+        category: categoryMap.get(row.budget.category_id),
+      })),
+    [
+      budgets,
+      transactions,
+      splitsByTx,
+      baseCurrency,
+      getRate,
+      todayIso,
+      profile?.budget_start_day,
+      categoryMap,
+    ]
+  );
 
-  // Compute spent per category for current & previous month (in baseCurrency)
-  const spentByCategory = useMemo(() => {
-    const currMap = new Map<string, number>();
-    const prevMap = new Map<string, number>();
-
-    for (const tx of transactions) {
-      if (tx.type !== "expense" || !tx.category_id) continue;
-      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
-      if (monthKeys.current && tx.date.startsWith(monthKeys.current)) {
-        currMap.set(
-          tx.category_id,
-          (currMap.get(tx.category_id) || 0) + baseAmt
-        );
-      } else if (monthKeys.prev && tx.date.startsWith(monthKeys.prev)) {
-        prevMap.set(
-          tx.category_id,
-          (prevMap.get(tx.category_id) || 0) + baseAmt
-        );
-      }
-    }
-    return { currMap, prevMap };
-  }, [transactions, monthKeys]);
-
-  const budgetRows = useMemo(() => {
-    return budgets.map((b) => {
-      const rate = getApproxRate(b.currency, baseCurrency);
-      const baseLimit = Number(b.amount) * rate;
-      const spent = spentByCategory.currMap.get(b.category_id) || 0;
-      const prevSpent = spentByCategory.prevMap.get(b.category_id) || 0;
-      const rolloverDelta = b.rollover ? baseLimit - prevSpent : 0;
-      const effectiveLimit = Math.max(0, baseLimit + rolloverDelta);
-      const remaining = effectiveLimit - spent;
-      const pct = effectiveLimit > 0 ? (spent / effectiveLimit) * 100 : 100;
-      const perDay = remaining > 0 ? remaining / monthKeys.daysLeft : 0;
-
-      return {
-        budget: b,
-        category: categoryMap.get(b.category_id),
-        baseLimit,
-        rolloverDelta,
-        effectiveLimit,
-        spent,
-        remaining,
-        pct,
-        perDay,
-      };
+  const periodLabel = {
+    weekly: t("periodWeekly"),
+    monthly: t("periodMonthly"),
+    yearly: t("periodYearly"),
+  };
+  const shortDate = (iso: string) =>
+    parseIsoDate(iso).toLocaleDateString(locale === "th" ? "th-TH" : "en-US", {
+      day: "numeric",
+      month: "short",
     });
-  }, [budgets, baseCurrency, spentByCategory, categoryMap, monthKeys.daysLeft]);
 
   const totals = useMemo(() => {
     let budgeted = 0;
@@ -168,6 +141,16 @@ export default function BudgetsPage() {
     const numAmt = Number(amount);
     if (!numAmt || numAmt <= 0) {
       setFormError(t("errValidAmount"));
+      return;
+    }
+    const isDuplicate = budgets.some(
+      (b) =>
+        b.id !== editing?.id &&
+        b.category_id === categoryId &&
+        b.period === period
+    );
+    if (isDuplicate) {
+      setFormError(t("duplicateBudget"));
       return;
     }
 
@@ -247,13 +230,13 @@ export default function BudgetsPage() {
           <div>
             <p className="text-xs text-muted mb-1">{t("totalBudgeted")}</p>
             <p className="text-2xl font-bold tabular-nums">
-              {formatMoney(totals.budgeted, baseCurrency)}
+              {money(totals.budgeted, baseCurrency)}
             </p>
           </div>
           <div>
             <p className="text-xs text-muted mb-1">{t("totalSpent")}</p>
             <p className="text-2xl font-bold tabular-nums text-rose-500">
-              {formatMoney(totals.spent, baseCurrency)}
+              {money(totals.spent, baseCurrency)}
             </p>
           </div>
           <div>
@@ -267,7 +250,7 @@ export default function BudgetsPage() {
                   : "text-rose-500"
               }`}
             >
-              {formatMoney(Math.abs(totals.remaining), baseCurrency)}
+              {money(Math.abs(totals.remaining), baseCurrency)}
             </p>
           </div>
         </div>
@@ -345,17 +328,22 @@ export default function BudgetsPage() {
                         )}
                       </div>
                       <p className="text-xs text-muted tabular-nums mt-0.5">
-                        {formatMoney(row.spent, baseCurrency)} /{" "}
-                        {formatMoney(row.effectiveLimit, baseCurrency)}
+                        {money(row.spent, baseCurrency)} /{" "}
+                        {money(row.effectiveLimit, baseCurrency)}
                         {row.budget.rollover && row.rolloverDelta !== 0 && (
                           <span className="ml-1.5 text-[11px] text-indigo-500">
                             ({t("rolloverAdjusted")}{" "}
-                            {formatMoney(row.rolloverDelta, baseCurrency, {
+                            {money(row.rolloverDelta, baseCurrency, {
                               showSign: true,
                             })}
                             )
                           </span>
                         )}
+                      </p>
+                      <p className="text-[11px] text-muted mt-0.5">
+                        {periodLabel[row.budget.period]} ·{" "}
+                        {shortDate(row.range.start)} –{" "}
+                        {shortDate(addDays(row.range.end, -1))}
                       </p>
                     </div>
                   </div>
@@ -387,11 +375,11 @@ export default function BudgetsPage() {
                     }`}
                   >
                     {isOver
-                      ? `${t("overBudget")} ${formatMoney(
+                      ? `${t("overBudget")} ${money(
                           Math.abs(row.remaining),
                           baseCurrency
                         )}`
-                      : `${t("remaining")} ${formatMoney(
+                      : `${t("remaining")} ${money(
                           row.remaining,
                           baseCurrency
                         )}`}
@@ -399,7 +387,7 @@ export default function BudgetsPage() {
                   <span className="text-muted tabular-nums">
                     {isOver
                       ? `${Math.round(row.pct)}%`
-                      : `${t("perDayLeft")} ${formatMoney(
+                      : `${t("perDayLeft")} ${money(
                           row.perDay,
                           baseCurrency
                         )}`}

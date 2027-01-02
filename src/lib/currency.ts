@@ -21,13 +21,13 @@ export const CURRENCIES: CurrencyInfo[] = [
 const FX_CACHE_KEY = "moniq_fx_rates_v1";
 const FX_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
-let liveRatesMap: Record<string, number> | null = null;
+export type LiveRates = Record<string, number>;
 
 /**
  * Loads live exchange rates (USD base) from free Open Exchange Rate API,
  * cached in localStorage for 6 hours. Falls back gracefully if offline.
  */
-export async function fetchLiveRates(): Promise<Record<string, number> | null> {
+export async function fetchLiveRates(): Promise<LiveRates | null> {
   try {
     const cachedRaw = localStorage.getItem(FX_CACHE_KEY);
     if (cachedRaw) {
@@ -36,8 +36,7 @@ export async function fetchLiveRates(): Promise<Record<string, number> | null> {
         rates: Record<string, number>;
       };
       if (Date.now() - parsed.ts < FX_TTL_MS && parsed.rates) {
-        liveRatesMap = parsed.rates;
-        return liveRatesMap;
+        return parsed.rates;
       }
     }
   } catch {
@@ -46,13 +45,12 @@ export async function fetchLiveRates(): Promise<Record<string, number> | null> {
 
   try {
     const res = await fetch("https://open.er-api.com/v6/latest/USD");
-    if (!res.ok) return liveRatesMap;
+    if (!res.ok) return null;
     const json = (await res.json()) as {
       result?: string;
       rates?: Record<string, number>;
     };
     if (json.result === "success" && json.rates) {
-      liveRatesMap = json.rates;
       try {
         localStorage.setItem(
           FX_CACHE_KEY,
@@ -61,41 +59,41 @@ export async function fetchLiveRates(): Promise<Record<string, number> | null> {
       } catch {
         // ignore
       }
-      return liveRatesMap;
+      return json.rates;
     }
   } catch {
     // offline fallback
   }
-  return liveRatesMap;
+  return null;
 }
 
 export function getCurrencyInfo(code: string): CurrencyInfo {
-  const found = CURRENCIES.find((c) => c.code === code);
-  const liveRate = liveRatesMap?.[code];
-  if (found) {
-    return liveRate ? { ...found, rateToUSD: liveRate } : found;
-  }
-  return {
-    code,
-    name: code,
-    symbol: code,
-    rateToUSD: liveRate || 1,
-  };
+  return (
+    CURRENCIES.find((c) => c.code === code) ?? {
+      code,
+      name: code,
+      symbol: code,
+      rateToUSD: 1,
+    }
+  );
 }
 
 /**
- * Conversion rate from `fromCurrency` to `toCurrency` using live FX rates
- * when available, falling back to built-in approximate rates.
+ * Conversion rate from `fromCurrency` to `toCurrency` using `live` rates
+ * when given, falling back to built-in approximate rates. Components should
+ * use `getRate` from useMoniq(), which supplies the live rates.
  */
 export function getApproxRate(
   fromCurrency: string,
-  toCurrency: string
+  toCurrency: string,
+  live?: LiveRates | null
 ): number {
   if (fromCurrency === toCurrency) return 1;
-  const from = getCurrencyInfo(fromCurrency);
-  const to = getCurrencyInfo(toCurrency);
-  const rate = to.rateToUSD / from.rateToUSD;
-  return Number(rate.toFixed(4));
+  const perUsd = (code: string) =>
+    live?.[code] || getCurrencyInfo(code).rateToUSD;
+  const rate = perUsd(toCurrency) / perUsd(fromCurrency);
+  // Same precision as transactions.exchange_rate.
+  return Number(rate.toFixed(6));
 }
 
 export function formatMoney(

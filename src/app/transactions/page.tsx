@@ -1,44 +1,41 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeftRight, Plus, Search, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useMoniq } from "@/context/MoniqContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatMoney } from "@/lib/currency";
+import { useTodayIso } from "@/lib/browserState";
+import { addDays, lastMonthKeys } from "@/lib/date";
+import { categoryShares } from "@/lib/ledger";
 import { getIconComponent } from "@/lib/icons";
 import type { Transaction, TransactionType } from "@/lib/types";
 
 export default function TransactionsPage() {
-  const { accounts, categories, transactions, baseCurrency, openQuickAdd } =
-    useMoniq();
+  const {
+    accounts,
+    categories,
+    transactions,
+    splitsByTx,
+    baseCurrency,
+    openQuickAdd,
+    toBase,
+    money,
+  } = useMoniq();
   const { locale, t } = useLanguage();
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionType>("all");
   const [accountFilter, setAccountFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [monthFilter, setMonthFilter] = useState("");
-  const [thisMonthIso, setThisMonthIso] = useState("");
-  const [lastMonthIso, setLastMonthIso] = useState("");
-  const [todayIso, setTodayIso] = useState("");
-  const [yesterdayIso, setYesterdayIso] = useState("");
-
-  useEffect(() => {
-    const now = new Date();
-    const currM = now.toISOString().slice(0, 7);
-    const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const prevM = `${prevDate.getFullYear()}-${String(
-      prevDate.getMonth() + 1
-    ).padStart(2, "0")}`;
-    setMonthFilter(currM);
-    setThisMonthIso(currM);
-    setLastMonthIso(prevM);
-    setTodayIso(now.toISOString().slice(0, 10));
-    setYesterdayIso(
-      new Date(now.getTime() - 86400000).toISOString().slice(0, 10)
-    );
-  }, []);
+  const todayIso = useTodayIso();
+  const yesterdayIso = todayIso ? addDays(todayIso, -1) : "";
+  const [lastMonthIso, thisMonthIso] = todayIso
+    ? lastMonthKeys(todayIso, 2)
+    : ["", ""];
+  // null until the user picks: show the current month
+  const [chosenMonth, setMonthFilter] = useState<string | null>(null);
+  const monthFilter = chosenMonth ?? thisMonthIso;
 
   const accountMap = useMemo(
     () => new Map(accounts.map((a) => [a.id, a])),
@@ -60,7 +57,12 @@ export default function TransactionsPage() {
         tx.to_account_id !== accountFilter
       )
         return false;
-      if (categoryFilter !== "all" && tx.category_id !== categoryFilter)
+      if (
+        categoryFilter !== "all" &&
+        !categoryShares(tx, splitsByTx).some(
+          (s) => s.categoryId === categoryFilter
+        )
+      )
         return false;
       if (q) {
         const catName =
@@ -75,6 +77,7 @@ export default function TransactionsPage() {
     });
   }, [
     transactions,
+    splitsByTx,
     monthFilter,
     typeFilter,
     accountFilter,
@@ -88,12 +91,12 @@ export default function TransactionsPage() {
     let income = 0;
     let expense = 0;
     for (const tx of filtered) {
-      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      const baseAmt = toBase(tx);
       if (tx.type === "income") income += baseAmt;
       else if (tx.type === "expense") expense += baseAmt;
     }
     return { income, expense, net: income - expense };
-  }, [filtered]);
+  }, [filtered, toBase]);
 
   const groupedByDate = useMemo(() => {
     const map = new Map<
@@ -103,13 +106,13 @@ export default function TransactionsPage() {
     for (const tx of filtered) {
       const existing = map.get(tx.date) || { date: tx.date, items: [], net: 0 };
       existing.items.push(tx);
-      const baseAmt = Number(tx.amount) * (Number(tx.exchange_rate) || 1);
+      const baseAmt = toBase(tx);
       if (tx.type === "income") existing.net += baseAmt;
       else if (tx.type === "expense") existing.net -= baseAmt;
       map.set(tx.date, existing);
     }
     return Array.from(map.values());
-  }, [filtered]);
+  }, [filtered, toBase]);
 
   const formatDateHeading = (iso: string) => {
     if (todayIso && iso === todayIso) return t("today");
@@ -271,19 +274,19 @@ export default function TransactionsPage() {
         <div className="rounded-xl bg-card border border-card-border px-3.5 py-3">
           <p className="text-[11px] text-muted">{t("income")}</p>
           <p className="text-sm sm:text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {formatMoney(summary.income, baseCurrency)}
+            {money(summary.income, baseCurrency)}
           </p>
         </div>
         <div className="rounded-xl bg-card border border-card-border px-3.5 py-3">
           <p className="text-[11px] text-muted">{t("expense")}</p>
           <p className="text-sm sm:text-base font-bold tabular-nums text-rose-500">
-            {formatMoney(summary.expense, baseCurrency)}
+            {money(summary.expense, baseCurrency)}
           </p>
         </div>
         <div className="rounded-xl bg-card border border-card-border px-3.5 py-3">
           <p className="text-[11px] text-muted">{t("net")}</p>
           <p className="text-sm sm:text-base font-bold tabular-nums">
-            {formatMoney(summary.net, baseCurrency, { showSign: true })}
+            {money(summary.net, baseCurrency, { showSign: true })}
           </p>
         </div>
       </div>
@@ -313,7 +316,7 @@ export default function TransactionsPage() {
                       : "text-muted"
                   }`}
                 >
-                  {formatMoney(group.net, baseCurrency, { showSign: true })}
+                  {money(group.net, baseCurrency, { showSign: true })}
                 </span>
               </div>
 
@@ -392,16 +395,13 @@ export default function TransactionsPage() {
                             : tx.type === "expense"
                             ? "-"
                             : ""}
-                          {formatMoney(tx.amount, tx.currency)}
+                          {money(tx.amount, tx.currency)}
                         </p>
                         {tx.currency !== baseCurrency &&
                           tx.type !== "transfer" && (
                             <p className="text-[10px] text-muted tabular-nums">
                               ≈{" "}
-                              {formatMoney(
-                                tx.amount * (tx.exchange_rate || 1),
-                                baseCurrency
-                              )}
+                              {money(toBase(tx), baseCurrency)}
                             </p>
                           )}
                       </div>

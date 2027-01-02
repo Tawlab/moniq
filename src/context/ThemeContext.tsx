@@ -6,8 +6,9 @@ import React, {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
 } from "react";
+import { readStored, useStoredValue, writeStored } from "@/lib/browserState";
 
 export type ThemeMode = "light" | "dark";
 
@@ -19,36 +20,40 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function subscribeSystemTheme(onChange: () => void) {
+  const query = window.matchMedia(DARK_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function resolveTheme(saved: string | null, systemDark: boolean): ThemeMode {
+  if (saved === "light" || saved === "dark") return saved;
+  return systemDark ? "dark" : "light";
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>("light");
+  const saved = useStoredValue("moniq_theme");
+  const systemDark = useSyncExternalStore(
+    subscribeSystemTheme,
+    () => window.matchMedia(DARK_QUERY).matches,
+    () => false
+  );
+  const theme = resolveTheme(saved, systemDark);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("moniq_theme");
-      if (saved === "light" || saved === "dark") {
-        setThemeState(saved);
-        document.documentElement.classList.toggle("dark", saved === "dark");
-        return;
-      }
-    } catch {
-      // ignore
-    }
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)"
-    ).matches;
-    const initial: ThemeMode = prefersDark ? "dark" : "light";
-    setThemeState(initial);
-    document.documentElement.classList.toggle("dark", initial === "dark");
-  }, []);
+    // Resolve again from the browser: during hydration `theme` is still the
+    // prerendered default, which would undo the inline script in layout.tsx.
+    const actual = resolveTheme(
+      readStored("moniq_theme"),
+      window.matchMedia(DARK_QUERY).matches
+    );
+    document.documentElement.classList.toggle("dark", actual === "dark");
+  }, [theme]);
 
   const setTheme = useCallback((mode: ThemeMode) => {
-    setThemeState(mode);
-    document.documentElement.classList.toggle("dark", mode === "dark");
-    try {
-      localStorage.setItem("moniq_theme", mode);
-    } catch {
-      // ignore
-    }
+    writeStored("moniq_theme", mode);
   }, []);
 
   const toggleTheme = useCallback(() => {
