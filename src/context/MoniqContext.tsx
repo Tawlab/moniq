@@ -20,8 +20,24 @@ import {
 } from "@/lib/currency";
 import { useStoredValue, useTodayIso, writeStored } from "@/lib/browserState";
 import { getTodayIso } from "@/lib/date";
-import { fetchAllRows, payBill } from "@/lib/db";
+import {
+  buildReminders,
+  type PayTarget,
+  type Reminder,
+} from "@/lib/calendar";
+import {
+  fetchAllRows,
+  isMissingTable,
+  payBill,
+  payInstallmentItem,
+} from "@/lib/db";
 import { errorMessage } from "@/lib/errors";
+import {
+  buildInstallmentPayment,
+  joinPlans,
+  round2,
+  type PlanWithItems,
+} from "@/lib/installment";
 import {
   computeBalances,
   groupSplits,
@@ -43,16 +59,33 @@ import type {
   Budget,
   Category,
   Goal,
+  InstallmentItem,
+  InstallmentPlan,
   Profile,
   RecurringBill,
   Transaction,
   TransactionSplit,
 } from "@/lib/types";
+import type { InstallmentDraft } from "@/lib/voiceInstallment";
 
 export interface DueBillAlert {
   bill: RecurringBill;
   status: BillStatus;
   daysDiff: number;
+}
+
+/** Starting values for a new transaction. */
+export type QuickAddPrefill = Partial<
+  Pick<
+    Transaction,
+    "type" | "amount" | "account_id" | "to_account_id" | "to_amount"
+  >
+>;
+
+/** What the instalment form is open for: an existing plan or a new one. */
+export interface InstallmentFormState {
+  plan: PlanWithItems | null;
+  draft: Partial<InstallmentDraft>;
 }
 
 interface MoniqContextValue {
@@ -66,8 +99,21 @@ interface MoniqContextValue {
   recurringBills: RecurringBill[];
   goals: Goal[];
   dueAlerts: DueBillAlert[];
+  plans: PlanWithItems[];
+  /** False until the instalments migration has been run. */
+  installmentsReady: boolean;
+  /** Bills, instalments and cards that are overdue or due soon. */
+  reminders: Reminder[];
   /** Reports failures itself, in a toast. */
   payRecurringBill: (bill: RecurringBill) => Promise<void>;
+  /** Pays a bill or instalment, or opens a prefilled transfer for a card. */
+  pay: (target: PayTarget) => Promise<void>;
+  installmentForm: InstallmentFormState | null;
+  openInstallment: (
+    plan: PlanWithItems | null,
+    draft?: Partial<InstallmentDraft>
+  ) => void;
+  closeInstallment: () => void;
   /** Exchange rate using live rates when they are loaded. */
   getRate: GetRate;
   /** A transaction's amount in the current base currency. */
@@ -83,7 +129,11 @@ interface MoniqContextValue {
   signOut: () => Promise<void>;
   quickAddOpen: boolean;
   editingTransaction: Transaction | null;
-  openQuickAdd: (tx?: Transaction | null) => void;
+  quickAddPrefill: QuickAddPrefill | null;
+  openQuickAdd: (
+    tx?: Transaction | null,
+    prefill?: QuickAddPrefill | null
+  ) => void;
   closeQuickAdd: () => void;
   lastAccountId: string | null;
   setLastAccountId: (id: string) => void;
@@ -98,6 +148,9 @@ interface UserData {
   budgets: Budget[];
   recurringBills: RecurringBill[];
   goals: Goal[];
+  /** Null when the tables do not exist yet. */
+  installmentPlans: InstallmentPlan[] | null;
+  installmentItems: InstallmentItem[] | null;
 }
 
 const EMPTY_DATA: UserData = {
@@ -109,6 +162,17 @@ const EMPTY_DATA: UserData = {
   budgets: [],
   recurringBills: [],
   goals: [],
+  installmentPlans: [],
+  installmentItems: [],
+};
+
+const nullIfMissing = async <T,>(rows: Promise<T[]>): Promise<T[] | null> => {
+  try {
+    return await rows;
+  } catch (err) {
+    if (isMissingTable(err)) return null;
+    throw err;
+  }
 };
 
 const MoniqContext = createContext<MoniqContextValue | null>(null);
@@ -148,6 +212,10 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
+  const [quickAddPrefill, setQuickAddPrefill] =
+    useState<QuickAddPrefill | null>(null);
+  const [installmentForm, setInstallmentForm] =
+    useState<InstallmentFormState | null>(null);
 
   const currentUserId = useRef<string | null>(null);
   const latestFetch = useRef(0);
@@ -188,6 +256,8 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         budgets,
         recurringBills,
         goals,
+        installmentPlans,
+        installmentItems,
       ] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
         owned<Account>("accounts", "created_at"),
@@ -204,6 +274,17 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         owned<Budget>("budgets", "created_at"),
         owned<RecurringBill>("recurring_bills", "next_due_date"),
         owned<Goal>("goals", "created_at"),
+        nullIfMissing(owned<InstallmentPlan>("installment_plans", "created_at")),
+        nullIfMissing(
+          // No user_id column: limited by RLS, like the splits.
+          fetchAllRows<InstallmentItem>((from, to) =>
+            supabase
+              .from("installment_items")
+              .select("*", { count: "exact" })
+              .order("id")
+              .range(from, to)
+          )
+        ),
       ]);
       if (profileRes.error) throw profileRes.error;
 
@@ -220,6 +301,8 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
         budgets,
         recurringBills,
         goals,
+        installmentPlans,
+        installmentItems,
       });
       setLoadedUserId(uid);
     },
@@ -343,7 +426,7 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
   // Global 'N' shortcut to open Quick Add on desktop
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!user || quickAddOpen) return;
+      if (!user || quickAddOpen || installmentForm) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -357,12 +440,13 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setEditingTransaction(null);
+        setQuickAddPrefill(null);
         setQuickAddOpen(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [user, quickAddOpen]);
+  }, [user, quickAddOpen, installmentForm]);
 
   const baseCurrency = profile?.base_currency || "THB";
 
@@ -407,6 +491,25 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     return list.sort((a, b) => a.daysDiff - b.daysDiff);
   }, [recurringBills, todayIso]);
 
+  const installmentsReady =
+    data.installmentPlans !== null && data.installmentItems !== null;
+  const plans = useMemo(
+    () => joinPlans(data.installmentPlans ?? [], data.installmentItems ?? []),
+    [data.installmentPlans, data.installmentItems]
+  );
+
+  const reminders = useMemo(
+    () =>
+      buildReminders({
+        transactions,
+        bills: recurringBills,
+        plans,
+        accounts,
+        todayIso,
+      }),
+    [transactions, recurringBills, plans, accounts, todayIso]
+  );
+
   const payRecurringBill = useCallback(
     async (bill: RecurringBill) => {
       if (!userId) return;
@@ -441,14 +544,97 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
     router.replace("/login");
   }, [supabase, router]);
 
-  const openQuickAdd = useCallback((tx?: Transaction | null) => {
-    setEditingTransaction(tx ?? null);
-    setQuickAddOpen(true);
-  }, []);
+  const openQuickAdd = useCallback(
+    (tx?: Transaction | null, prefill?: QuickAddPrefill | null) => {
+      setEditingTransaction(tx ?? null);
+      setQuickAddPrefill(prefill ?? null);
+      setQuickAddOpen(true);
+    },
+    []
+  );
+
+  const openInstallment = useCallback(
+    (plan: PlanWithItems | null, draft: Partial<InstallmentDraft> = {}) => {
+      if (!installmentsReady) {
+        showToast({ message: t("installmentsNotReady"), variant: "error" });
+        return;
+      }
+      setQuickAddOpen(false);
+      setInstallmentForm({ plan, draft });
+    },
+    [installmentsReady, showToast, t]
+  );
+  const closeInstallment = useCallback(() => setInstallmentForm(null), []);
+
+  const pay = useCallback(
+    async (target: PayTarget) => {
+      if (target.kind === "bill") return payRecurringBill(target.bill);
+
+      if (target.kind === "card") {
+        const { account: card, amount } = target;
+        const sources = accounts.filter((a) => a.type !== "credit");
+        const sameCurrency = sources.filter((a) => a.currency === card.currency);
+        const source =
+          sameCurrency.find((a) => a.id === lastAccountId) ??
+          sameCurrency[0] ??
+          sources[0];
+        openQuickAdd(null, {
+          type: "transfer",
+          account_id: source?.id,
+          to_account_id: card.id,
+          amount: source
+            ? round2(amount * getRate(card.currency, source.currency))
+            : amount,
+          to_amount: amount,
+        });
+        return;
+      }
+
+      const { plan, item } = target;
+      const account = accounts.find((a) => a.id === plan.account_id);
+      if (!account) {
+        showToast({ message: t("planAccountMissing"), variant: "error" });
+        return;
+      }
+      try {
+        await payInstallmentItem(
+          supabase,
+          item.id,
+          buildInstallmentPayment(
+            plan,
+            item,
+            account,
+            baseCurrency,
+            getRate,
+            getTodayIso()
+          )
+        );
+      } catch (err) {
+        showToast({
+          message: errorMessage(err, t("saveFailed")),
+          variant: "error",
+        });
+      }
+      await refreshData();
+    },
+    [
+      payRecurringBill,
+      accounts,
+      lastAccountId,
+      openQuickAdd,
+      baseCurrency,
+      getRate,
+      supabase,
+      refreshData,
+      showToast,
+      t,
+    ]
+  );
 
   const closeQuickAdd = useCallback(() => {
     setQuickAddOpen(false);
     setEditingTransaction(null);
+    setQuickAddPrefill(null);
   }, []);
 
   const value = useMemo<MoniqContextValue>(
@@ -463,7 +649,15 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       recurringBills,
       goals,
       dueAlerts,
+      plans,
+      installmentsReady,
+      reminders,
       payRecurringBill,
+      pay,
+      installmentForm,
+      openInstallment,
+      closeInstallment,
+      quickAddPrefill,
       getRate,
       toBase,
       money,
@@ -492,7 +686,15 @@ export function MoniqProvider({ children }: { children: React.ReactNode }) {
       recurringBills,
       goals,
       dueAlerts,
+      plans,
+      installmentsReady,
+      reminders,
       payRecurringBill,
+      pay,
+      installmentForm,
+      openInstallment,
+      closeInstallment,
+      quickAddPrefill,
       getRate,
       toBase,
       money,
