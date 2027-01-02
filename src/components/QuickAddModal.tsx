@@ -8,6 +8,7 @@ import { ChevronDown, ChevronUp, Mic, MicOff, Plus, Split, Trash2, X } from "luc
 import { getSupabase } from "@/lib/supabase";
 import { getCurrencyInfo } from "@/lib/currency";
 import { getIconComponent } from "@/lib/icons";
+import { parseInstallmentTranscript } from "@/lib/voiceInstallment";
 import { parseVoiceTranscript } from "@/lib/voiceParser";
 import type { TransactionType } from "@/lib/types";
 import { useMoniq } from "@/context/MoniqContext";
@@ -57,6 +58,8 @@ function QuickAddForm() {
     baseCurrency,
     getRate,
     editingTransaction,
+    quickAddPrefill: prefill,
+    openInstallment,
     closeQuickAdd,
     refreshData,
     lastAccountId,
@@ -78,14 +81,18 @@ function QuickAddForm() {
   const editing = editingTransaction;
   const savedSplits = (editing && splitsByTx.get(editing.id)) || [];
 
-  const [type, setType] = useState<TransactionType>(editing?.type ?? "expense");
-  const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
+  const [type, setType] = useState<TransactionType>(
+    editing?.type ?? prefill?.type ?? "expense"
+  );
+  const [amount, setAmount] = useState(
+    String(editing?.amount ?? prefill?.amount ?? "")
+  );
   // null means "not chosen": fall back to a default that follows other fields
   const [chosenAccountId, setChosenAccountId] = useState<string | null>(
-    editing?.account_id ?? null
+    editing?.account_id ?? prefill?.account_id ?? null
   );
   const [chosenToAccountId, setChosenToAccountId] = useState<string | null>(
-    editing ? editing.to_account_id || "" : null
+    editing ? editing.to_account_id || "" : prefill?.to_account_id ?? null
   );
   const [categoryId, setCategoryId] = useState(editing?.category_id || "");
   const [customRate, setCustomRate] = useState<string | null>(() => {
@@ -96,9 +103,10 @@ function QuickAddForm() {
       (!account || account.currency === editing.currency);
     return rateStillApplies ? String(editing.exchange_rate || 1) : null;
   });
-  const [customToAmount, setCustomToAmount] = useState<string | null>(
-    editing?.to_amount != null ? String(editing.to_amount) : null
-  );
+  const [customToAmount, setCustomToAmount] = useState<string | null>(() => {
+    const received = editing ? editing.to_amount : prefill?.to_amount;
+    return received != null ? String(received) : null;
+  });
   const [date, setDate] = useState(() => editing?.date ?? getTodayIso());
   const [payee, setPayee] = useState(editing?.payee || "");
   const [note, setNote] = useState(editing?.note || "");
@@ -188,6 +196,13 @@ function QuickAddForm() {
   const applyParsedTranscript = (fullText: string) => {
     const cleaned = fullText.trim();
     if (!cleaned) return;
+    const plan =
+      isNew &&
+      parseInstallmentTranscript(cleaned, accounts, categories, getTodayIso());
+    if (plan) {
+      openInstallment(null, plan);
+      return;
+    }
     const parsed = parseVoiceTranscript(cleaned, accounts, categories);
     setType(parsed.type);
     if (parsed.amount != null) setAmount(String(parsed.amount));
@@ -545,6 +560,30 @@ function QuickAddForm() {
             </button>
           ))}
         </div>
+
+        {/* One payment, or instalments in their own form */}
+        {isNew && type === "expense" && (
+          <div className="grid grid-cols-2 gap-1 p-1 -mt-3 mb-5 border border-card-border rounded-xl">
+            <span className="py-1.5 text-center text-xs font-medium rounded-lg bg-muted-bg">
+              {t("payOnce")}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                openInstallment(null, {
+                  title: payee,
+                  principal: Number(amount) || null,
+                  accountId,
+                  categoryId: categoryId || null,
+                  firstDate: date,
+                })
+              }
+              className="py-1.5 text-xs font-medium rounded-lg text-muted hover:text-foreground hover:bg-muted-bg transition cursor-pointer"
+            >
+              {t("payInstallments")}
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-500">

@@ -7,9 +7,11 @@ import {
   ArrowLeftRight,
   BarChart3,
   CalendarClock,
+  CalendarDays,
   Eye,
   EyeOff,
   LayoutDashboard,
+  Layers,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,6 +28,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/NotificationBell";
+import { InstallmentModal } from "@/components/InstallmentModal";
 import { QuickAddModal } from "@/components/QuickAddModal";
 import { OnboardingModal } from "@/components/OnboardingModal";
 
@@ -35,6 +38,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     user,
     profile,
     dueAlerts,
+    reminders,
     privacyMode,
     togglePrivacyMode,
     loading,
@@ -55,6 +59,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: ArrowLeftRight,
       badge: 0,
     },
+    {
+      href: "/calendar",
+      label: t("navCalendar"),
+      icon: CalendarDays,
+      badge: 0,
+    },
     { href: "/accounts", label: t("navAccounts"), icon: Wallet, badge: 0 },
     { href: "/budgets", label: t("navBudgets"), icon: PieChart, badge: 0 },
     {
@@ -62,6 +72,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       label: t("navRecurring"),
       icon: CalendarClock,
       badge: dueAlerts.length,
+    },
+    {
+      href: "/installments",
+      label: t("navInstallments"),
+      icon: Layers,
+      badge: reminders.filter((r) => r.target.kind === "installment").length,
     },
     {
       href: "/goals",
@@ -292,9 +308,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white">
               <Sparkles className="h-3.5 w-3.5" />
             </div>
-            <span className="font-bold tracking-tight">Moniq</span>
+            <span className="hidden min-[400px]:inline font-bold tracking-tight">
+              Moniq
+            </span>
           </Link>
           <div className="flex items-center gap-1.5">
+            <Link
+              href="/calendar"
+              title={t("navCalendar")}
+              aria-label={t("navCalendar")}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+                pathname === "/calendar"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+                  : "border-card-border bg-card text-foreground"
+              }`}
+            >
+              <CalendarDays className="h-4 w-4" />
+            </Link>
             <NotificationBell align="right" />
             <button
               type="button"
@@ -390,6 +420,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <QuickAddModal />
+      <InstallmentModal />
       <OnboardingModal />
     </div>
   );
