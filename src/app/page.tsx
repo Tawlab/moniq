@@ -37,7 +37,7 @@ export default function DashboardPage() {
     transactions,
     splitsByTx,
     budgets,
-    dueAlerts,
+    reminders,
     netWorth,
     baseCurrency,
     privacyMode,
@@ -204,9 +204,9 @@ export default function DashboardPage() {
       </div>
 
       {/* Due / Overdue Bills Alert Banner */}
-      {dueAlerts.length > 0 && (
+      {reminders.length > 0 && (
         <Link
-          href="/recurring"
+          href="/calendar"
           className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm hover:bg-amber-500/15 transition animate-fade-up"
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -215,12 +215,12 @@ export default function DashboardPage() {
             </span>
             <div className="min-w-0">
               <p className="font-semibold text-foreground text-xs sm:text-sm truncate">
-                {t("billAlertBanner")} ({dueAlerts.length} {t("billsUnit")})
+                {t("billAlertBanner")} ({reminders.length} {t("billsUnit")})
               </p>
               <p className="text-xs text-muted truncate">
-                {dueAlerts
+                {reminders
                   .slice(0, 3)
-                  .map((a) => a.bill.title)
+                  .map((r) => r.title)
                   .join(" · ")}
               </p>
             </div>
