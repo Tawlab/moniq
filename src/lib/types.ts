@@ -26,6 +26,9 @@ export interface Account {
   currency: string;
   initial_balance: number;
   credit_limit: number | null;
+  billing_day: number | null;
+  due_day: number | null;
+  annual_fee: number | null;
   icon: string | null;
   color: string | null;
   is_archived: boolean;

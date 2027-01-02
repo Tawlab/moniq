@@ -49,6 +49,9 @@ export default function AccountsPage() {
   const [currency, setCurrency] = useState(baseCurrency);
   const [initialBalance, setInitialBalance] = useState("0");
   const [creditLimit, setCreditLimit] = useState("");
+  const [billingDay, setBillingDay] = useState("");
+  const [dueDay, setDueDay] = useState("");
+  const [annualFee, setAnnualFee] = useState("");
   const [color, setColor] = useState(ACCOUNT_COLORS[0]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -110,6 +113,9 @@ export default function AccountsPage() {
     setCurrency(baseCurrency);
     setInitialBalance("0");
     setCreditLimit("");
+    setBillingDay("");
+    setDueDay("");
+    setAnnualFee("");
     setColor(ACCOUNT_COLORS[0]);
     setFormError(null);
     setModalOpen(true);
@@ -123,6 +129,9 @@ export default function AccountsPage() {
     setCurrency(acc.currency);
     setInitialBalance(String(acc.initial_balance));
     setCreditLimit(acc.credit_limit != null ? String(acc.credit_limit) : "");
+    setBillingDay(acc.billing_day != null ? String(acc.billing_day) : "");
+    setDueDay(acc.due_day != null ? String(acc.due_day) : "");
+    setAnnualFee(acc.annual_fee != null ? String(acc.annual_fee) : "");
     setColor(acc.color || ACCOUNT_COLORS[0]);
     setFormError(null);
     setModalOpen(true);
@@ -134,6 +143,10 @@ export default function AccountsPage() {
     setSaving(true);
     setFormError(null);
     try {
+      const clampDay = (val: string) => {
+        const n = Number(val);
+        return val && Number.isFinite(n) && n >= 1 && n <= 31 ? Math.round(n) : null;
+      };
       const payload = {
         user_id: user.id,
         name: name.trim(),
@@ -143,6 +156,10 @@ export default function AccountsPage() {
         initial_balance: Number(initialBalance) || 0,
         credit_limit:
           type === "credit" && creditLimit ? Number(creditLimit) : null,
+        billing_day: type === "credit" ? clampDay(billingDay) : null,
+        due_day: type === "credit" ? clampDay(dueDay) : null,
+        annual_fee:
+          type === "credit" && annualFee !== "" ? Number(annualFee) : null,
         color,
       };
       if (editing) {
@@ -323,29 +340,59 @@ export default function AccountsPage() {
                         </p>
                       )}
 
-                      {acc.type === "credit" && acc.credit_limit && (
-                        <div className="mt-3 pt-3 border-t border-card-border">
-                          <div className="flex justify-between text-[11px] text-muted mb-1">
-                            <span>{t("creditUsed")}</span>
-                            <span className="tabular-nums">
-                              {Math.round(creditPct)}% {t("creditOf")}{" "}
-                              {formatMoney(acc.credit_limit, acc.currency)}
-                            </span>
+                      {acc.type === "credit" &&
+                        (acc.credit_limit ||
+                          acc.billing_day ||
+                          acc.due_day ||
+                          acc.annual_fee != null) && (
+                          <div className="mt-3 pt-3 border-t border-card-border space-y-2">
+                            {acc.credit_limit && (
+                              <div>
+                                <div className="flex justify-between text-[11px] text-muted mb-1">
+                                  <span>{t("creditUsed")}</span>
+                                  <span className="tabular-nums">
+                                    {Math.round(creditPct)}% {t("creditOf")}{" "}
+                                    {formatMoney(acc.credit_limit, acc.currency)}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-muted-bg overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      creditPct > 80
+                                        ? "bg-rose-500"
+                                        : creditPct > 50
+                                        ? "bg-amber-500"
+                                        : "bg-emerald-500"
+                                    }`}
+                                    style={{ width: `${creditPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                            {(acc.billing_day ||
+                              acc.due_day ||
+                              acc.annual_fee != null) && (
+                              <div className="flex flex-wrap gap-1.5 text-[10px] text-muted">
+                                {acc.billing_day && (
+                                  <span className="px-2 py-0.5 rounded-md bg-muted-bg tabular-nums">
+                                    {t("billingShort")} {acc.billing_day}
+                                  </span>
+                                )}
+                                {acc.due_day && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 tabular-nums font-medium">
+                                    {t("dueShort")} {acc.due_day}
+                                  </span>
+                                )}
+                                {acc.annual_fee != null && (
+                                  <span className="px-2 py-0.5 rounded-md bg-muted-bg tabular-nums">
+                                    {t("feeShort")}{" "}
+                                    {formatMoney(acc.annual_fee, acc.currency)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          <div className="h-1.5 rounded-full bg-muted-bg overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                creditPct > 80
-                                  ? "bg-rose-500"
-                                  : creditPct > 50
-                                  ? "bg-amber-500"
-                                  : "bg-emerald-500"
-                              }`}
-                              style={{ width: `${creditPct}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
+                        )}
                     </div>
                   );
                 })}
@@ -489,18 +536,67 @@ export default function AccountsPage() {
               </div>
 
               {type === "credit" && (
-                <div>
-                  <label className="block text-xs font-medium text-muted mb-1">
-                    {t("creditLimit")}
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={creditLimit}
-                    onChange={(e) => setCreditLimit(e.target.value)}
-                    placeholder={t("optional")}
-                    className="w-full rounded-xl border border-card-border bg-background px-3.5 py-2 text-sm tabular-nums outline-none focus:border-emerald-500"
-                  />
+                <div className="rounded-xl border border-card-border bg-muted-bg/40 p-3 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t("creditLimit")}
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={creditLimit}
+                        onChange={(e) => setCreditLimit(e.target.value)}
+                        placeholder={t("optional")}
+                        className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-xs sm:text-sm tabular-nums outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t("annualFee")}
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={annualFee}
+                        onChange={(e) => setAnnualFee(e.target.value)}
+                        placeholder="0"
+                        className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-xs sm:text-sm tabular-nums outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t("billingDay")}
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="31"
+                        value={billingDay}
+                        onChange={(e) => setBillingDay(e.target.value)}
+                        placeholder="1–31"
+                        className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-xs sm:text-sm tabular-nums outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t("dueDay")}
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="31"
+                        value={dueDay}
+                        onChange={(e) => setDueDay(e.target.value)}
+                        placeholder="1–31"
+                        className="w-full rounded-xl border border-card-border bg-background px-3 py-2 text-xs sm:text-sm tabular-nums outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
 

@@ -207,10 +207,50 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   ],
 };
 
-function extractAmount(text: string): number | null {
-  const cleaned = text.replace(/,/g, "");
+function stripAccountAndCardNumbers(
+  text: string,
+  accounts: AccountWithBalance[]
+): string {
+  let result = text;
 
-  const multMatch = cleaned.match(
+  // 1. Strip any explicit card/account number phrases (Thai & EN)
+  result = result.replace(
+    /(?:เลขบัตรเครดิต|เลขบัตร|บัตรเครดิต|บัตรลงท้าย|ลงท้ายด้วย|ลงท้าย|เลขที่บัญชี|เลขบัญชี|บัญชีเลขที่|บัญชี|card\s*(?:number|no\.?|ending\s*(?:in|with)?)?|ending\s*(?:in|with)|account\s*(?:number|no\.?)?)\s*[:#\-]?\s*\d[\d\s\-]{2,19}/gi,
+    " "
+  );
+
+  // 2. Strip hyphenated account/card numbers (e.g. 123-4-56789-0 or 4111-2222)
+  result = result.replace(/\b\d{2,4}(?:-\d{1,5}){1,4}\b/g, " ");
+
+  // 3. Strip digits matching any of the user's saved account_number (full or last 4 digits)
+  for (const acc of accounts) {
+    if (!acc.account_number) continue;
+    const digitsOnly = acc.account_number.replace(/\D/g, "");
+    const candidates = new Set<string>();
+    if (digitsOnly.length >= 4) {
+      candidates.add(digitsOnly);
+      candidates.add(digitsOnly.slice(-4));
+    }
+    const rawTrimmed = acc.account_number.trim();
+    if (rawTrimmed.length >= 4) candidates.add(rawTrimmed);
+
+    for (const cand of candidates) {
+      const escaped = cand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      result = result.replace(new RegExp(`(?<!\\d)${escaped}(?!\\d)`, "g"), " ");
+    }
+  }
+
+  return result;
+}
+
+function extractAmount(
+  text: string,
+  accounts: AccountWithBalance[]
+): number | null {
+  const sanitized = stripAccountAndCardNumbers(text, accounts).replace(/,/g, "");
+
+  // 1. Number + Thai/EN multiplier (e.g., "2 พัน", "1.5 หมื่น", "500k")
+  const multMatch = sanitized.match(
     /(\d+(?:\.\d+)?)\s*(ร้อย|พัน|หมื่น|แสน|ล้าน|k|K|m|M)/
   );
   if (multMatch) {
@@ -230,10 +270,30 @@ function extractAmount(text: string): number | null {
     return base * (factors[unit] || 1);
   }
 
-  const numMatches = cleaned.match(/\d+(?:\.\d+)?/g);
-  if (!numMatches || numMatches.length === 0) return null;
+  // 2. Number right next to currency / price keywords (highest precision)
+  const currencyAfter = sanitized.match(
+    /(\d+(?:\.\d+)?)\s*(?:บาท|บ\.|ดอลลาร์|ดอล|เยน|ยูโร|ปอนด์|baht|thb|usd|eur|jpy|gbp|sgd)/i
+  );
+  if (currencyAfter) {
+    const v = parseFloat(currencyAfter[1]);
+    if (Number.isFinite(v) && v > 0) return v;
+  }
 
-  const val = parseFloat(numMatches[numMatches.length - 1]);
+  const labelBefore = sanitized.match(
+    /(?:จำนวน|ราคา|ยอด|เป็นเงิน|จ่าย|รับ|โอน|ทั้งหมด|฿|\$|€|£|¥|amount|price|total|spent|paid)\s*[:=]?\s*(\d+(?:\.\d+)?)/i
+  );
+  if (labelBefore) {
+    const v = parseFloat(labelBefore[1]);
+    if (Number.isFinite(v) && v > 0) return v;
+  }
+
+  // 3. Fallback: standalone numbers, ignoring long 10+ digit sequences (likely account/phone numbers)
+  const numMatches = (sanitized.match(/\d+(?:\.\d+)?/g) || []).filter(
+    (n) => n.replace(".", "").length <= 9
+  );
+  if (numMatches.length === 0) return null;
+
+  const val = parseFloat(numMatches[0]);
   return Number.isFinite(val) && val > 0 ? val : null;
 }
 
@@ -262,10 +322,25 @@ function matchAccountsInOrder(
     const accLower = acc.name.toLowerCase();
     let bestIndex = -1;
 
+    // 0. Match saved account_number (full digits or last 4 digits spoken in text)
+    if (acc.account_number) {
+      const accDigits = acc.account_number.replace(/\D/g, "");
+      const spokenCompact = lowerText.replace(/[\s\-]/g, "");
+      if (accDigits.length >= 4) {
+        const last4 = accDigits.slice(-4);
+        const fullIdx = spokenCompact.indexOf(accDigits);
+        const last4Idx = spokenCompact.indexOf(last4);
+        if (fullIdx !== -1) bestIndex = fullIdx;
+        else if (last4Idx !== -1) bestIndex = last4Idx;
+      }
+    }
+
     // 1. Direct full name match
-    const directIdx = lowerText.indexOf(accLower);
-    if (directIdx !== -1) {
-      bestIndex = directIdx;
+    if (bestIndex === -1) {
+      const directIdx = lowerText.indexOf(accLower);
+      if (directIdx !== -1) {
+        bestIndex = directIdx;
+      }
     }
 
     // 2. Partial word match (words >= 3 chars in account name)
@@ -363,8 +438,8 @@ export function parseVoiceTranscript(
     type = "income";
   }
 
-  // 2. Extract amount & date
-  const amount = extractAmount(text);
+  // 2. Extract amount & date (excluding card/account numbers)
+  const amount = extractAmount(text, accounts);
   const date = extractDate(text);
 
   // 3. Match accounts (supports from -> to for transfers)
