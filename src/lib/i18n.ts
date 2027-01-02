@@ -335,6 +335,18 @@ export const TRANSLATIONS = {
     totalTarget: "เป้าหมายรวมทั้งหมด",
     totalSaved: "ออมได้แล้วรวม",
     overallProgress: "ความคืบหน้ารวม",
+
+    // Errors & confirmations
+    loadFailed: "โหลดข้อมูลไม่สำเร็จ ข้อมูลที่แสดงอาจไม่เป็นปัจจุบัน",
+    retry: "ลองใหม่",
+    saveFailed: "บันทึกไม่สำเร็จ",
+    deleteFailed: "ลบไม่สำเร็จ",
+    restoreFailed: "กู้คืนรายการไม่สำเร็จ",
+    billAccountMissing: "ไม่พบบัญชีของบิลนี้ กรุณาแก้ไขบิลแล้วเลือกบัญชีที่ใช้งานอยู่",
+    confirmDeleteCategory: "ลบหมวดหมู่นี้? รายการเดิมจะกลายเป็นไม่มีหมวดหมู่",
+    confirmDeleteCategoryBudgets: "งบประมาณของหมวดหมู่นี้จะถูกลบด้วย จำนวน:",
+    duplicateBudget: "หมวดหมู่นี้มีงบในรอบเดียวกันอยู่แล้ว กรุณาแก้ไขงบเดิม",
+    archivedAccount: "บัญชีที่ซ่อนไว้",
   },
   en: {
     // Common
@@ -673,6 +685,18 @@ export const TRANSLATIONS = {
     totalTarget: "Total Targets",
     totalSaved: "Total Saved",
     overallProgress: "Overall Progress",
+
+    // Errors & confirmations
+    loadFailed: "Couldn't load your data. What you see may be out of date.",
+    retry: "Retry",
+    saveFailed: "Couldn't save",
+    deleteFailed: "Couldn't delete",
+    restoreFailed: "Couldn't restore the transaction",
+    billAccountMissing: "This bill's account is unavailable. Edit the bill and choose an active account.",
+    confirmDeleteCategory: "Delete this category? Its transactions will become uncategorized.",
+    confirmDeleteCategoryBudgets: "Budgets for this category that will also be deleted:",
+    duplicateBudget: "This category already has a budget for that period. Edit the existing one.",
+    archivedAccount: "Archived account",
   },
 } as const;
 

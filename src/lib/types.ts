@@ -61,6 +61,8 @@ export interface Transaction {
   amount: number;
   currency: string;
   exchange_rate: number;
+  /** Currency exchange_rate converts to; absent before its migration is run. */
+  base_currency?: string | null;
   to_amount: number | null;
   date: string;
   payee: string | null;

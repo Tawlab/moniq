@@ -1,30 +1,15 @@
-import type { RecurringBill, RecurringFrequency } from "@/lib/types";
+import type { TransactionInput } from "@/lib/db";
+import { addDays, diffDays, parseIsoDate, toIsoDate } from "@/lib/date";
+import type { GetRate } from "@/lib/ledger";
+import type { Account, RecurringBill, RecurringFrequency } from "@/lib/types";
 
 export type BillStatus = "overdue" | "due_today" | "due_soon" | "upcoming";
-
-function parseIsoDate(iso: string): Date {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, (m || 1) - 1, d || 1);
-}
-
-function toIsoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-export function diffDaysFromToday(dueIso: string, todayIso: string): number {
-  const due = parseIsoDate(dueIso);
-  const today = parseIsoDate(todayIso);
-  return Math.round((due.getTime() - today.getTime()) / 86400000);
-}
 
 export function getBillStatus(
   bill: RecurringBill,
   todayIso: string
 ): { status: BillStatus; daysDiff: number } {
-  const daysDiff = diffDaysFromToday(bill.next_due_date, todayIso);
+  const daysDiff = diffDays(todayIso, bill.next_due_date);
   const remindDays = Number(bill.remind_days_before ?? 3);
 
   if (daysDiff < 0) return { status: "overdue", daysDiff };
@@ -70,6 +55,61 @@ export function computeNextDueDate(bill: {
   const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
   const desiredDay = Math.min(current.getDate(), lastDay);
   return toIsoDate(new Date(targetYear, targetMonth, desiredDay));
+}
+
+/** Days of a month (1-31) on which a bill falls due, from its next due date. */
+export function dueDaysInMonth(
+  bill: RecurringBill,
+  year: number,
+  month: number
+): number[] {
+  const start = toIsoDate(new Date(year, month, 1));
+  const end = toIsoDate(new Date(year, month + 1, 1));
+  let due = bill.next_due_date;
+
+  // Daily and weekly bills can be many steps away: jump close to the month.
+  const step =
+    (bill.frequency === "daily" ? 1 : bill.frequency === "weekly" ? 7 : 0) *
+    Math.max(1, Number(bill.interval_value) || 1);
+  if (step > 0 && due < start) {
+    due = addDays(due, Math.ceil(diffDays(due, start) / step) * step);
+  }
+
+  const days: number[] = [];
+  while (due < end) {
+    if (due >= start) days.push(Number(due.slice(8, 10)));
+    due = computeNextDueDate({ ...bill, next_due_date: due });
+  }
+  return days;
+}
+
+/** The transaction that pays a bill, converted to the account's currency. */
+export function buildBillPayment(
+  bill: RecurringBill,
+  account: Account,
+  baseCurrency: string,
+  getRate: GetRate,
+  date: string
+): TransactionInput {
+  const amount = Number(bill.amount) * getRate(bill.currency, account.currency);
+  return {
+    account_id: account.id,
+    to_account_id: null,
+    category_id: bill.category_id,
+    type: bill.type,
+    amount: Number(amount.toFixed(2)),
+    currency: account.currency,
+    exchange_rate: getRate(account.currency, baseCurrency),
+    base_currency: baseCurrency,
+    to_amount: null,
+    date,
+    payee: bill.title,
+    note:
+      bill.currency === account.currency
+        ? `Recurring: ${bill.title}`
+        : `Recurring: ${bill.title} (${bill.amount} ${bill.currency})`,
+    tags: ["recurring"],
+  };
 }
 
 export function computeMonthlyEquivalent(bill: RecurringBill): number {

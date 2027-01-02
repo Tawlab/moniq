@@ -1,3 +1,4 @@
+import { toIsoDate } from "@/lib/date";
 import type { AccountWithBalance, Category, TransactionType } from "@/lib/types";
 
 export interface ParsedVoiceTransaction {
@@ -249,13 +250,14 @@ function extractAmount(
 ): number | null {
   const sanitized = stripAccountAndCardNumbers(text, accounts).replace(/,/g, "");
 
-  // 1. Number + Thai/EN multiplier (e.g., "2 พัน", "1.5 หมื่น", "500k")
+  // 1. Number + Thai/EN multiplier (e.g., "2 พัน", "1.5 หมื่น", "500k"), but
+  // not the first letter of a word ("200 KFC")
   const multMatch = sanitized.match(
-    /(\d+(?:\.\d+)?)\s*(ร้อย|พัน|หมื่น|แสน|ล้าน|k|K|m|M)/
+    /(\d+(?:\.\d+)?)\s*(ร้อย|พัน|หมื่น|แสน|ล้าน|[km](?![a-z]))/i
   );
   if (multMatch) {
     const base = parseFloat(multMatch[1]);
-    const unit = multMatch[2];
+    const unit = multMatch[2].toLowerCase();
     const factors: Record<string, number> = {
       ร้อย: 100,
       พัน: 1000,
@@ -263,9 +265,7 @@ function extractAmount(
       แสน: 100000,
       ล้าน: 1000000,
       k: 1000,
-      K: 1000,
       m: 1000000,
-      M: 1000000,
     };
     return base * (factors[unit] || 1);
   }
@@ -305,7 +305,7 @@ function extractDate(text: string): string {
   } else if (lower.includes("เมื่อวาน") || lower.includes("yesterday")) {
     now.setDate(now.getDate() - 1);
   }
-  return now.toISOString().slice(0, 10);
+  return toIsoDate(now);
 }
 
 /**
